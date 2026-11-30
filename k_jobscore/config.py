@@ -29,7 +29,7 @@ def _base(preset="infra-junior"):
         "queries": list(p["queries"]),
         "wanted_tag_ids": list(p["wanted_tag_ids"]),
         "wanted_queries": list(p["wanted_queries"]),
-        "company_sites": [],               # 회사 자체 채용 사이트 [{url, name}] — sources/company.py
+        "company_sites": [],               # 회사 자체 채용 사이트 [{url, name, platform, key, kind}] — sources/company.py(probe가 채움)
         "pages": 2,                        # 검색어 하나당 최대 쪽 수(최신 순, 이미 본 공고가 80% 넘으면 멈춤)
         "network": {"delay_sec": 3, "timeout": 30, "user_agent": "", "proxy": {s: "" for s in SITES}},
         "roles": copy.deepcopy(p["roles"]),
@@ -186,14 +186,25 @@ def clean(cfg):
         if s not in SITES:
             raise ValueError(f"모르는 사이트: {s}")
     from .sources import company
-    sites, seen_hosts = [], set()
+    sites, seen_keys = [], set()
     for x in cfg.get("company_sites") or []:
         if not isinstance(x, dict) or not isinstance(x.get("url"), str):
-            raise ValueError("company_sites는 [{url, name}] 목록")
-        host = company.parse(x["url"])["host"]
-        if host not in seen_hosts:
-            seen_hosts.add(host)
-            sites.append({"url": x["url"].strip(), "name": str(x.get("name") or "")[:60]})
+            raise ValueError("company_sites는 [{url, name, platform, key}] 목록")
+        p = company.parse(x["url"])
+        plat = x.get("platform") or ("jobflex" if p["platform"] == "recruiter" else "")
+        if plat not in ("jobflex", "mrs", "ninehire"):
+            raise ValueError(company.UNSUPPORTED)
+        if plat == "ninehire" and not x.get("company_id"):
+            raise ValueError("나인하이어 사이트는 company_id가 필요합니다(사이트 추가 화면에서 다시 넣어 주세요)")
+        key = str(x.get("key") or p["key"])
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        name = str(x.get("name") or "")[:60]
+        site = {"url": x["url"].strip(), "name": name, "platform": plat, "key": key, "kind": x.get("kind") or company.kind_of(name)}
+        if x.get("company_id"):
+            site["company_id"] = str(x["company_id"])
+        sites.append(site)
     if len(sites) > COMPANY_SITES_MAX:
         raise ValueError(f"회사 채용 사이트는 {COMPANY_SITES_MAX}개까지입니다")
     cfg["company_sites"] = sites

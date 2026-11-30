@@ -69,6 +69,10 @@ def collect(c, cfg, only=None, log=print):
                         ids.add(p["sid"])
                         rows.append(p)
                 time.sleep(net.delay)
+            if hasattr(mod, "kinds"):   # 회사 채용 사이트: 사용자가 고른 회사의 종류(은행·금융/대기업)를 기록 — 기업 규모 필터·공채 확인
+                kinds = mod.kinds(cfg)
+                for key, kind in kinds.items():
+                    store.learn_types(c, [p for p in rows if p["sid"].rsplit("-", 1)[0] == key], kind, name, now)
             filters.LEARNED = store.load_types(c)
             c.executemany("insert or ignore into seen values(?,?,?)", [(p["source"], p["sid"], now) for p in rows])
             kept = [p for p in rows if passes(p, cfg)]

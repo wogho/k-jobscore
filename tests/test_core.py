@@ -516,33 +516,56 @@ class TitleTriage(unittest.TestCase):
 
 
 class CompanySiteTest(unittest.TestCase):
-    """회사 자체 채용 사이트(recruiter.co.kr JOBFLEX) — 주소 형식, 공고 변환, 설정 검사."""
-    def test_parse_supported_and_rejects_unknown(self):
+    """회사 자체 채용 사이트 — recruiter.co.kr(새 JOBFLEX·예전 게시판), 나인하이어. 주소 형식, 공고 변환, 설정 검사."""
+    def test_parse(self):
         from k_jobscore.sources import company
         s = company.parse("https://acme.recruiter.co.kr/career/home")
-        self.assertEqual((s["platform"], s["host"], s["key"]), ("jobflex", "acme.recruiter.co.kr", "acme"))
-        self.assertEqual(company.parse("acme.recruiter.co.kr")["key"], "acme")
+        self.assertEqual((s["platform"], s["host"], s["key"]), ("recruiter", "acme.recruiter.co.kr", "acme"))
+        self.assertEqual(company.parse("careers.acme.com")["key"], "acme")
         with self.assertRaises(ValueError):
-            company.parse("https://careers.example.com/jobs")
+            company.parse("not a url")
 
-    def test_posting_mapping(self):
+    def test_jobflex_posting(self):
         from k_jobscore.sources import company
-        s = company.parse("https://acme.recruiter.co.kr/career/home")
-        p = company._posting(s, "에이크미", {"positionSn": 7, "title": "[에이크미] 인프라 엔지니어 신입 채용", "careerType": "NEW",
-                                          "announcementType": "NORMAL", "endDateTime": "2026-12-13T23:59:59", "classificationCode": "수시",
-                                          "tagList": [{"tagName": "IT"}]})
+        s = {"url": "https://acme.recruiter.co.kr/career/home", "name": "에이크미", "key": "acme", "platform": "jobflex"}
+        p = company._jobflex_posting(s, {"positionSn": 7, "title": "인프라 엔지니어 신입", "careerType": "NEW", "announcementType": "NORMAL",
+                                         "endDateTime": "2026-12-13T23:59:59", "classificationCode": "수시", "tagList": [{"tagName": "IT"}]})
         self.assertEqual((p["sid"], p["url"], p["career"], p["career_min"], p["deadline"]),
                          ("acme-7", "https://acme.recruiter.co.kr/career/jobs/7", "신입", 0, "2026-12-13"))
-        p = company._posting(s, "에이크미", {"positionSn": 8, "title": "x", "careerType": "CAREER", "announcementType": "ALWAYS"})
+        p = company._jobflex_posting(s, {"positionSn": 8, "title": "x", "careerType": "CAREER", "announcementType": "ALWAYS"})
         self.assertEqual((p["career"], p["career_min"], p["deadline"]), ("경력", None, "상시"))
 
-    def test_config_validates_and_dedups_sites(self):
+    def test_mrs_posting_and_closed_filtered(self):
+        from k_jobscore.sources import company
+        s = {"url": "https://acme.recruiter.co.kr/app/jobnotice/list", "name": "에이크미금융", "key": "acme", "platform": "mrs"}
+        future = {"time": 4102444800000}   # 2100-01-01
+        p = company._mrs_posting(s, {"jobnoticeSn": 5, "jobnoticeName": "2027년 상반기 신입공채", "recruitClassName": "신입채용",
+                                     "applyEndDate": future, "systemKindCode": "MRS2"})
+        self.assertEqual((p["sid"], p["career"], p["career_min"]), ("acme-5", "신입", 0))
+        self.assertIn("jobnoticeSn=5", p["url"])
+        self.assertFalse(company._mrs_open({"applyEndDate": {"time": 946684800000}}))   # 2000년 마감
+
+    def test_ninehire_posting(self):
+        from k_jobscore.sources import company
+        s = {"url": "https://careers.acme.com/jobpositions", "name": "에이크미", "key": "acme", "platform": "ninehire", "company_id": "x"}
+        p = company._ninehire_posting(s, {"addressKey": "AbC123", "title": "네트워크 운영 경력 채용", "career": {"type": "experienced", "range": {"over": 5}},
+                                          "jobLocations": [{"addressName": "대한민국 서울특별시 마포구"}], "endAt": None, "deadlineType": "until_filled",
+                                          "employmentType": ["full_time", "contractor"]})
+        self.assertEqual((p["sid"], p["career_min"], p["location"], p["deadline"], p["emp_type"]),
+                         ("acme-AbC123", 5, "서울특별시 마포구", "채용시", "정규직 계약직"))
+
+    def test_config_migrates_and_validates(self):
         cfg = config.load()
-        cfg["company_sites"] = [{"url": "https://acme.recruiter.co.kr/career/home", "name": "A"},
+        cfg["company_sites"] = [{"url": "https://acme.recruiter.co.kr/career/home", "name": "A은행"},
                                 {"url": "acme.recruiter.co.kr", "name": "A2"}]
-        self.assertEqual(len(config.clean(cfg)["company_sites"]), 1)
+        sites = config.clean(cfg)["company_sites"]
+        self.assertEqual(len(sites), 1)
+        self.assertEqual((sites[0]["platform"], sites[0]["key"], sites[0]["kind"]), ("jobflex", "acme", "bank"))
         cfg["company_sites"] = [{"url": "https://careers.example.com/jobs"}]
         with self.assertRaises(ValueError):
+            config.clean(cfg)
+        cfg["company_sites"] = [{"url": "https://careers.example.com/jobs", "platform": "ninehire"}]
+        with self.assertRaises(ValueError):   # 나인하이어는 company_id 필요
             config.clean(cfg)
         self.assertIn("company", config.SITES)
 

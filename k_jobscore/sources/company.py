@@ -1,97 +1,243 @@
 """회사 채용 사이트 — 채용 4사(원티드·사람인·잡코리아·리멤버)에 올리지 않고 회사 자체 채용 사이트에만 올린 공고.
 
-설정 company_sites: [{"url": "https://<회사>.recruiter.co.kr/career/home", "name": "회사 이름"}]
+설정 company_sites: [{"url", "name", "platform", "key", "kind", "company_id"(나인하이어만)}] — probe()가 추가할 때 채운다.
 회사마다 채용 솔루션(ATS)이 달라 플랫폼별로 읽는다. 지금 지원:
-  - recruiter.co.kr (JOBFLEX, 마이다스) — 공고 목록·상세 API(요청 머리 prefix = 사이트 호스트 이름)
-지원하지 않는 형식이면 parse()가 ValueError로 알려 준다(설정 저장 단계에서 거절).
+  - jobflex  : recruiter.co.kr 새 채용 사이트(마이다스 JOBFLEX) — 공고 목록·상세 API(요청 머리 prefix = 사이트 호스트)
+  - mrs      : recruiter.co.kr 예전 채용 게시판(/app/jobnotice/list) — list.json + 상세 화면(본문은 대개 이미지 → OCR)
+  - ninehire : 나인하이어(자체 도메인 가능) — 공개 API identity-access/homepage/recruitments(companyId) + 상세 화면의 공고 본문
 회사 사이트는 공고 수가 적어 검색어 없이 열린 공고 전체를 읽고, 직무·조건 거르기는 다른 사이트와 같다.
+공고 번호 = '<사이트 key>-<공고 번호>'. 회사 종류(kind)는 기업 규모 필터와 공채 확인에 쓴다(collect가 learn_types로 기록).
 """
 import json
 import re
 import time
+from datetime import datetime
 from urllib.parse import urlparse
 
 from ._util import html_images, html_text
 from ..normalize import deadline_norm
 
 SITE = "company"
+TYPED = False
 JOBFLEX_API = "https://api-recruiter.recruiter.co.kr"
+NINEHIRE_API = "https://api.ninehire.com"
 CAREER_KO = {"NEW": "신입", "CAREER": "경력", "NEW_CAREER": "신입·경력", "INTERNSHIP": "인턴", "ANY": "경력무관", "FIELD_DIFFERENCE": "분야별 상이"}
 CAREER_MIN = {"NEW": 0, "NEW_CAREER": 0, "INTERNSHIP": 0, "ANY": 0}   # 경력·분야별 상이는 연차를 모름 → 상세 본문으로 판정
+NH_CAREER = {"newcomer": ("신입", 0), "new": ("신입", 0), "entry": ("신입", 0), "irrelevant": ("경력무관", 0), "any": ("경력무관", 0),
+             "newcomer_or_experienced": ("신입·경력", 0), "intern": ("인턴", 0)}
+NH_EMP = {"full_time": "정규직", "contractor": "계약직", "intern": "인턴", "part_time": "파트타임", "freelancer": "프리랜서"}
+RE_FIN = re.compile(r"금융|은행|뱅크|증권|보험|카드|캐피탈|FIS|에프아이에스|저축|신용", re.I)
 PAGE_SIZE = 50
+UNSUPPORTED = "아직 읽을 수 없는 채용 사이트 형식입니다 — 지금은 recruiter.co.kr(마이다스)과 나인하이어 채용 사이트를 읽을 수 있습니다"
+
+
+def _host(url):
+    u = urlparse(url.strip() if "://" in url else "https://" + url.strip())
+    return (u.hostname or "").lower()
+
+
+def _key(host):
+    """사이트 key(공고 번호 앞부분) — recruiter.co.kr은 회사 하위 도메인, 그 밖은 회사 도메인 이름."""
+    parts = [p for p in host.split(".") if p not in ("www", "careers", "career", "recruit", "jobs", "co", "kr", "com", "net", "site", "io")]
+    return re.sub(r"[^a-z0-9-]", "", (parts[0] if parts else host.split(".")[0]))[:30] or "site"
 
 
 def parse(url):
-    """채용 사이트 주소 → {platform, host, key}. 모르는 형식이면 ValueError."""
-    u = urlparse(url.strip() if "://" in url else "https://" + url.strip())
-    host = (u.hostname or "").lower()
+    """주소 → {host, key, platform?}. recruiter.co.kr은 주소만으로 알고, 그 밖은 probe가 화면을 보고 정한다. 주소가 아니면 ValueError."""
+    host = _host(url)
+    if not host or "." not in host:
+        raise ValueError("채용 사이트 주소가 올바르지 않습니다")
     m = re.fullmatch(r"([a-z0-9][a-z0-9-]*)\.recruiter\.co\.kr", host)
-    if m and m.group(1) not in ("www", "api-recruiter", "api-builder"):
-        return {"platform": "jobflex", "host": host, "key": m.group(1)}
-    raise ValueError("아직 읽을 수 없는 채용 사이트 형식입니다 — 지금은 recruiter.co.kr(마이다스 JOBFLEX) 사이트를 지원합니다")
+    if m and m.group(1) in ("www", "api-recruiter", "api-builder"):
+        raise ValueError(UNSUPPORTED)
+    return {"host": host, "key": _key(host), "platform": "recruiter" if m else ""}
 
 
-def _positions(net, host, page):
+def _jobflex(net, host, page):
     body = json.dumps({"pageableRq": {"page": page, "size": PAGE_SIZE, "sort": ["openDateTime,desc"]}, "filter": {"openStatusList": ["OPEN"]}})
     return json.loads(net.get(f"{JOBFLEX_API}/position/v1/jobflex", site=SITE, data=body,
                               headers={"Content-Type": "application/json", "prefix": host, "Origin": f"https://{host}"}))
 
 
-def site_name(net, host):
-    """사이트 첫 화면 제목('<회사> 채용 | 채용사이트') → 회사 이름."""
-    try:
-        h = net.get(f"https://{host}/career/home", site=SITE)
-        t = re.search(r"<title>([^<]*)</title>", h or "", re.I)
-        name = re.split(r"\s*(?:채용|\||-)\s*", (t.group(1) if t else "").strip())[0].strip()
-        return name or host.split(".")[0]
-    except Exception:  # noqa: BLE001
-        return host.split(".")[0]
+def _mrs(net, host, page):
+    body = f"recruitClassSn=&recruitClassName=&jobnoticeStateCode=10&pageSize={PAGE_SIZE}&searchByNameOnly=true&currentPage={page}"
+    return json.loads(net.get(f"https://{host}/app/jobnotice/list.json", site=SITE, data=body,
+                              headers={"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8", "X-Requested-With": "XMLHttpRequest",
+                                       "Referer": f"https://{host}/app/jobnotice/list"}))
+
+
+def _ninehire(net, company_id, page):
+    return json.loads(net.get(f"{NINEHIRE_API}/identity-access/homepage/recruitments?companyId={company_id}&page={page}"
+                              f"&countPerPage={PAGE_SIZE}&order=created_at_desc", site=SITE))
+
+
+def _next_data(h):
+    m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', h or "", re.S)
+    return json.loads(m.group(1)) if m else {}
+
+
+def _title_name(h, host):
+    for pat in (r'<meta\s+property="og:site_name"\s+content="([^"]+)"', r'<meta\s+name="author"\s+content="([^"]+)"', r"<title>([^<]*)</title>"):
+        m = re.search(pat, h or "", re.I)
+        if m and m.group(1).strip():
+            name = re.split(r"\s*(?:공식\s*)?(?:채용|\||-|\[|\])\s*", m.group(1).strip().strip("[]"))[0].strip()
+            if name:
+                return name
+    return host.split(".")[0]
+
+
+def kind_of(name):
+    """회사 종류 — 금융 계열은 은행·금융, 그 밖은 대기업으로 본다(사용자가 골라 넣은 회사라 공채 확인 대상)."""
+    return "bank" if RE_FIN.search(name or "") else "big"
 
 
 def probe(net, url):
-    """설정에 넣기 전 확인 → {url, name, open}. 읽을 수 없으면 ValueError."""
+    """설정에 넣기 전 확인 — 플랫폼을 알아내고 실제로 읽어 본다 → 사이트 설정 + open(열린 공고 수). 읽을 수 없으면 ValueError."""
     s = parse(url)
+    host = s["host"]
     try:
-        d = _positions(net, s["host"], 1)
+        if s["platform"] == "recruiter":
+            d = None
+            try:
+                d = _jobflex(net, host, 1)
+            except Exception:  # noqa: BLE001 — 새 사이트가 아니면(400) 예전 게시판
+                d = None
+            if d is not None and "list" in d:
+                h = net.get(f"https://{host}/career/home", site=SITE)
+                site = {"platform": "jobflex", "url": f"https://{host}/career/home", "name": _title_name(h, host)}
+                n = (d.get("pagination") or {}).get("totalCount", len(d.get("list") or []))
+            else:
+                d = _mrs(net, host, 1)
+                h = net.get(f"https://{host}/app/jobnotice/list", site=SITE)
+                site = {"platform": "mrs", "url": f"https://{host}/app/jobnotice/list", "name": _title_name(h, host)}
+                n = sum(1 for j in d.get("list") or [] if _mrs_open(j))
+        else:
+            h = net.get(f"https://{host}{urlparse(url if '://' in url else 'https://' + url).path or '/'}", site=SITE)
+            if "ninehire" not in (h or ""):
+                raise ValueError(UNSUPPORTED)
+            nd = _next_data(h)
+            cid = re.search(r'"companyId"\s*:\s*"([0-9a-f-]{36})"', json.dumps(nd))
+            if not cid:
+                raise ValueError(UNSUPPORTED)
+            d = _ninehire(net, cid.group(1), 1)
+            site = {"platform": "ninehire", "url": f"https://{host}/jobpositions", "name": _title_name(h, host), "company_id": cid.group(1)}
+            n = int(d.get("count") or 0)
+    except ValueError:
+        raise
     except Exception as e:  # noqa: BLE001
         raise ValueError(f"채용 사이트를 읽지 못했습니다({type(e).__name__}) — 주소를 확인해 주세요") from e
-    total = (d.get("pagination") or {}).get("totalCount", len(d.get("list") or []))
-    return {"url": f"https://{s['host']}/career/home", "name": site_name(net, s["host"]), "open": int(total or 0)}
+    site.update(key=s["key"], kind=kind_of(site["name"]))
+    return {**site, "open": int(n or 0)}
 
 
 def queries(cfg):
     return [""] if cfg.get("company_sites") else []
 
 
-def _posting(s, name, j):
+def _jobflex_posting(s, j):
     ct = j.get("careerType") or ""
     tags = " ".join(t.get("tagName", "") for t in j.get("tagList") or [])
     always = j.get("announcementType") == "ALWAYS"
-    return {"source": SITE, "sid": f"{s['key']}-{j['positionSn']}", "url": f"https://{s['host']}/career/jobs/{j['positionSn']}",
-            "title": j.get("title") or "", "company": name, "location": "",
+    return {"source": SITE, "sid": f"{s['key']}-{j['positionSn']}", "url": f"https://{_host(s['url'])}/career/jobs/{j['positionSn']}",
+            "title": j.get("title") or "", "company": s.get("name") or s["key"], "location": "",
             "career": CAREER_KO.get(ct, ""), "career_min": CAREER_MIN.get(ct),
             "edu": "미표기", "emp_type": " ".join(x for x in (CAREER_KO.get(ct) if ct == "INTERNSHIP" else "", j.get("classificationCode") or "", tags) if x),
             "deadline": "상시" if always else (deadline_norm((j.get("endDateTime") or "")[:10]) or "채용시")}
 
 
+def _ms_date(v):
+    try:
+        return datetime.fromtimestamp(int(v["time"]) / 1000)
+    except (TypeError, KeyError, ValueError):
+        return None
+
+
+def _mrs_open(j):
+    end = _ms_date(j.get("applyEndDate"))
+    return end is None or end >= datetime.now()
+
+
+def _mrs_posting(s, j):
+    text = f"{j.get('jobnoticeName') or ''} {j.get('recruitClassName') or ''}"
+    career, cmin = ("신입", 0) if "신입" in text else ("경력", None) if "경력" in text else ("인턴", 0) if "인턴" in text else ("", None)
+    end = _ms_date(j.get("applyEndDate"))
+    host = _host(s["url"])
+    return {"source": SITE, "sid": f"{s['key']}-{j['jobnoticeSn']}",
+            "url": f"https://{host}/app/jobnotice/view?systemKindCode={j.get('systemKindCode') or 'MRS2'}&jobnoticeSn={j['jobnoticeSn']}",
+            "title": j.get("jobnoticeName") or "", "company": s.get("name") or s["key"], "location": "",
+            "career": career, "career_min": cmin, "edu": "미표기", "emp_type": j.get("recruitClassName") or "",
+            "deadline": end.strftime("%Y-%m-%d") if end else "채용시"}
+
+
+def _ninehire_posting(s, j):
+    c = j.get("career") or {}
+    if c.get("type") == "experienced":
+        lo = ((c.get("range") or {}).get("over"))
+        career, cmin = (f"경력 {lo}년↑" if lo else "경력"), (int(lo) if lo is not None else None)
+    else:
+        career, cmin = NH_CAREER.get(c.get("type") or "", ("", None))
+    loc = ((j.get("jobLocations") or [{}])[0] or {}).get("addressName") or ""
+    loc = re.sub(r"^대한민국\s*", "", loc)
+    end = (j.get("endAt") or "")[:10]
+    return {"source": SITE, "sid": f"{s['key']}-{j['addressKey']}", "url": f"https://{_host(s['url'])}/job_posting/{j['addressKey']}",
+            "title": j.get("externalTitle") or j.get("title") or "", "company": s.get("name") or s["key"], "location": loc,
+            "career": career, "career_min": cmin, "edu": "미표기",
+            "emp_type": " ".join(NH_EMP.get(x, x) for x in j.get("employmentType") or []),
+            "deadline": deadline_norm(end) if end else ("상시" if j.get("deadlineType") == "open_ended" else "채용시")}
+
+
+def site_postings(net, s, pages=10, delay=0):
+    """사이트 하나의 열린 공고 전체."""
+    out, plat = [], s.get("platform")
+    for page in range(1, pages + 1):
+        if plat == "jobflex":
+            d = _jobflex(net, _host(s["url"]), page)
+            out += [_jobflex_posting(s, j) for j in d.get("list") or []]
+            last = (d.get("pagination") or {}).get("totalPages", 1)
+        elif plat == "mrs":
+            d = _mrs(net, _host(s["url"]), page)
+            out += [_mrs_posting(s, j) for j in d.get("list") or [] if _mrs_open(j)]
+            last = (d.get("pageUtil") or {}).get("lastPage", 1)
+        elif plat == "ninehire":
+            d = _ninehire(net, s["company_id"], page)
+            out += [_ninehire_posting(s, j) for j in d.get("results") or [] if j.get("status") == "in_progress"]
+            last = -(-int(d.get("count") or 0) // PAGE_SIZE)
+        else:
+            raise ValueError(f"모르는 채용 사이트 형식: {plat}")
+        if page >= (last or 1):
+            break
+        time.sleep(delay)
+    return out
+
+
 def search(ctx, query, pages):
     out = []
-    for site in ctx.cfg.get("company_sites") or []:
-        s = parse(site["url"])
-        name = site.get("name") or s["key"]
-        for page in range(1, max(1, pages) * 5 + 1):   # 회사 사이트는 쪽 수가 적다 — 열린 공고를 끝까지
-            d = _positions(ctx.net, s["host"], page)
-            out += [_posting(s, name, j) for j in d.get("list") or []]
-            if page >= (d.get("pagination") or {}).get("totalPages", 1):
-                break
-            time.sleep(ctx.net.delay)
+    for s in ctx.cfg.get("company_sites") or []:
+        out += site_postings(ctx.net, s, delay=ctx.net.delay)
         time.sleep(ctx.net.delay)
     return out
 
 
+def kinds(cfg):
+    """사이트 key → 회사 종류(collect가 기업 규모·공채 확인용으로 기록)."""
+    return {s["key"]: s.get("kind") or "big" for s in cfg.get("company_sites") or []}
+
+
 def detail(ctx, sid):
-    key, sn = sid.rsplit("-", 1)
-    host = f"{key}.recruiter.co.kr"
-    d = json.loads(ctx.net.get(f"{JOBFLEX_API}/position/v2/jobflex/{sn}", site=SITE, headers={"prefix": host}))
-    h = d.get("jobDescription") or ""
+    key, num = sid.rsplit("-", 1)
+    s = next((x for x in ctx.cfg.get("company_sites") or [] if x.get("key") == key), None)
+    if not s:
+        raise ValueError(f"설정에서 빠진 채용 사이트: {key}")
+    host = _host(s["url"])
+    if s["platform"] == "jobflex":
+        d = json.loads(ctx.net.get(f"{JOBFLEX_API}/position/v2/jobflex/{num}", site=SITE, headers={"prefix": host}))
+        h = d.get("jobDescription") or ""
+    elif s["platform"] == "mrs":
+        page = ctx.net.get(f"https://{host}/app/jobnotice/view?systemKindCode=MRS2&jobnoticeSn={num}", site=SITE)
+        h = re.sub(r"<(header|footer|nav)\b.*?</\1>", " ", page or "", flags=re.S | re.I)
+        imgs = [u for u in html_images(h, f"https://{host}") if "/upload/" in u]
+        return html_text(h), list(dict.fromkeys(imgs)), ""
+    else:
+        nd = _next_data(ctx.net.get(f"https://{host}/job_posting/{num}", site=SITE))
+        h = ((nd.get("props") or {}).get("pageProps") or {}).get("jobPosting", {}).get("content") or ""
     return html_text(h), html_images(h, f"https://{host}"), ""
