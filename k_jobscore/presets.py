@@ -15,7 +15,9 @@ INFRA_ROLES = [
               r"화이트\s*해커|취약점|\bCERT\b|개인\s*정보\s*보호|정보\s*보호|\bISMS|security|보안\s*SW",
      "exclude_title": r"보안\s*요원|경비|시설\s*보안|보안\s*검색|경호"},
     {"id": "digital", "label": "디지털·IT(은행·공공·대기업)", "company": ["bank", "public", "big"],
-     "title": r"디지털|\bIT\b|ICT|전산|정보\s*기술|정보\s*시스템|정보화|데이터|개발|프로그래머|SW|소프트웨어"},
+     # 디지털·IT = '디지털'·'IT'·'ICT'(디지털IT·디지털/ICT·IT개발 포함). '개발' 같은 넓은 말은 넣지 않는다 — 인재개발팀·헌혈개발팀·사업개발팀 오탐.
+     # IT 뒤에 한글이 바로 붙는 'IT개발'도 잡히게 \b 대신 영문자만 막는다.
+     "title": r"디지털|(?<![A-Za-z])(?:IT|ICT)(?![A-Za-z])|정보\s*기술"},
     {"id": "jeonsan", "label": "전산(공공)", "company": ["public"], "title": r"전산|정보\s*보호|정보\s*보안|정보화"},
 ]
 

@@ -545,3 +545,23 @@ class CompanySiteTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             config.clean(cfg)
         self.assertIn("company", config.SITES)
+
+
+class DigitalRoleTest(unittest.TestCase):
+    """디지털·IT(은행·공공·대기업) = 디지털·IT·ICT. '개발' 같은 넓은 말로 인재개발팀·헌혈개발팀을 잡지 않는다."""
+    def test_title(self):
+        roles = config.load(preset="infra-junior")["roles"]
+        hit = lambda t, c: "digital" in filters.categorize(t, c, roles)  # noqa: E731
+        self.assertFalse(hit("공공기관 청년인턴 채용공고(인재개발팀)", "(재)에너지경제연구원"))
+        self.assertFalse(hit("충북혈액원 비정규직(한시적근로자/사무보조/헌혈개발팀) 채용", "대한적십자사"))
+        self.assertFalse(hit("Digital Marketing 담당", "신한은행"))
+        for t in ("2026년 신한은행 디지털/ICT 수시채용", "IBK기업은행 디지털·IT 신입행원", "우리은행 IT개발 부문", "디지털IT 부문 채용"):
+            self.assertTrue(hit(t, "신한은행"), t)
+
+    def test_open_call_body_finds_it_and_security(self):
+        from k_jobscore import opencall
+        roles = config.load(preset="infra-junior")["roles"]
+        found, _ = opencall.body_roles("2026 하반기 우리은행 신입행원 채용", "우리은행",
+                                       "01. 채용부문\nIT개발\n업무 시스템 개발/운영\n정보보호\n정보보호관리체계 운영 지원", roles)
+        self.assertIn("digital", found)
+        self.assertIn("security", found)
