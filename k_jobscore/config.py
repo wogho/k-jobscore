@@ -11,8 +11,9 @@ from pathlib import Path
 from .presets import PRESETS
 
 EDU_LEVELS = ["무관", "고졸", "초대졸", "대졸", "석사", "박사"]
-SITES = ["wanted", "saramin", "jobkorea", "remember"]
-SITE_KO = {"wanted": "원티드", "saramin": "사람인", "jobkorea": "잡코리아", "remember": "리멤버"}
+SITES = ["wanted", "saramin", "jobkorea", "remember", "company"]
+SITE_KO = {"wanted": "원티드", "saramin": "사람인", "jobkorea": "잡코리아", "remember": "리멤버", "company": "회사 채용 사이트"}
+COMPANY_SITES_MAX = 30
 KINDS = ["plus", "minus", "veto", "must"]
 WHERE = ["both", "title", "body"]
 MATCH = ["auto", "contains", "word", "regex"]
@@ -28,6 +29,7 @@ def _base(preset="infra-junior"):
         "queries": list(p["queries"]),
         "wanted_tag_ids": list(p["wanted_tag_ids"]),
         "wanted_queries": list(p["wanted_queries"]),
+        "company_sites": [],               # 회사 자체 채용 사이트 [{url, name}] — sources/company.py
         "pages": 2,                        # 검색어 하나당 최대 쪽 수(최신 순, 이미 본 공고가 80% 넘으면 멈춤)
         "network": {"delay_sec": 3, "timeout": 30, "user_agent": "", "proxy": {s: "" for s in SITES}},
         "roles": copy.deepcopy(p["roles"]),
@@ -183,6 +185,18 @@ def clean(cfg):
     for s in list(cfg["sources"]):
         if s not in SITES:
             raise ValueError(f"모르는 사이트: {s}")
+    from .sources import company
+    sites, seen_hosts = [], set()
+    for x in cfg.get("company_sites") or []:
+        if not isinstance(x, dict) or not isinstance(x.get("url"), str):
+            raise ValueError("company_sites는 [{url, name}] 목록")
+        host = company.parse(x["url"])["host"]
+        if host not in seen_hosts:
+            seen_hosts.add(host)
+            sites.append({"url": x["url"].strip(), "name": str(x.get("name") or "")[:60]})
+    if len(sites) > COMPANY_SITES_MAX:
+        raise ValueError(f"회사 채용 사이트는 {COMPANY_SITES_MAX}개까지입니다")
+    cfg["company_sites"] = sites
     words, seen = [], set()
     for w in cfg["score"]["words"]:
         w = _word(w)

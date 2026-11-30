@@ -6,6 +6,6 @@
 posting = {source, sid, url, title, company, location, career, career_min, edu, emp_type, deadline}
 """
 from ._util import Ctx, html_images, html_text  # noqa: F401
-from . import jobkorea, remember, saramin, wanted  # noqa: E402
+from . import company, jobkorea, remember, saramin, wanted  # noqa: E402
 
-SOURCES = {"wanted": wanted, "saramin": saramin, "jobkorea": jobkorea, "remember": remember}
+SOURCES = {"wanted": wanted, "saramin": saramin, "jobkorea": jobkorea, "remember": remember, "company": company}

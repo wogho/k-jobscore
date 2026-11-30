@@ -513,3 +513,35 @@ class TitleTriage(unittest.TestCase):
         self.assertIn(("", "public"), calls)
         self.assertEqual(c.execute("select cats from postings where sid='7'").fetchone()[0], "_open")
         self.assertEqual(store.load_types(c), {"한국자산관리공사": {"public"}})
+
+
+class CompanySiteTest(unittest.TestCase):
+    """회사 자체 채용 사이트(recruiter.co.kr JOBFLEX) — 주소 형식, 공고 변환, 설정 검사."""
+    def test_parse_supported_and_rejects_unknown(self):
+        from k_jobscore.sources import company
+        s = company.parse("https://acme.recruiter.co.kr/career/home")
+        self.assertEqual((s["platform"], s["host"], s["key"]), ("jobflex", "acme.recruiter.co.kr", "acme"))
+        self.assertEqual(company.parse("acme.recruiter.co.kr")["key"], "acme")
+        with self.assertRaises(ValueError):
+            company.parse("https://careers.example.com/jobs")
+
+    def test_posting_mapping(self):
+        from k_jobscore.sources import company
+        s = company.parse("https://acme.recruiter.co.kr/career/home")
+        p = company._posting(s, "에이크미", {"positionSn": 7, "title": "[에이크미] 인프라 엔지니어 신입 채용", "careerType": "NEW",
+                                          "announcementType": "NORMAL", "endDateTime": "2026-12-13T23:59:59", "classificationCode": "수시",
+                                          "tagList": [{"tagName": "IT"}]})
+        self.assertEqual((p["sid"], p["url"], p["career"], p["career_min"], p["deadline"]),
+                         ("acme-7", "https://acme.recruiter.co.kr/career/jobs/7", "신입", 0, "2026-12-13"))
+        p = company._posting(s, "에이크미", {"positionSn": 8, "title": "x", "careerType": "CAREER", "announcementType": "ALWAYS"})
+        self.assertEqual((p["career"], p["career_min"], p["deadline"]), ("경력", None, "상시"))
+
+    def test_config_validates_and_dedups_sites(self):
+        cfg = config.load()
+        cfg["company_sites"] = [{"url": "https://acme.recruiter.co.kr/career/home", "name": "A"},
+                                {"url": "acme.recruiter.co.kr", "name": "A2"}]
+        self.assertEqual(len(config.clean(cfg)["company_sites"]), 1)
+        cfg["company_sites"] = [{"url": "https://careers.example.com/jobs"}]
+        with self.assertRaises(ValueError):
+            config.clean(cfg)
+        self.assertIn("company", config.SITES)
