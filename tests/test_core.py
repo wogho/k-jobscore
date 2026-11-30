@@ -588,3 +588,10 @@ class DigitalRoleTest(unittest.TestCase):
                                        "01. 채용부문\nIT개발\n업무 시스템 개발/운영\n정보보호\n정보보호관리체계 운영 지원", roles)
         self.assertIn("digital", found)
         self.assertIn("security", found)
+
+
+class SecurityExpertTitleTest(unittest.TestCase):
+    def test_security_expert_title(self):
+        roles = config.load(preset="infra-junior")["roles"]
+        self.assertIn("security", filters.categorize("[에이크미TI] 2027년 상반기 신입공채 (금융 보안 전문가 모집)", "에이크미TI", roles))
+        self.assertNotIn("security", filters.categorize("시설 보안 요원 모집", "에이크미", roles))

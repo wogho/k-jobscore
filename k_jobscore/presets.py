@@ -11,7 +11,7 @@ INFRA_ROLES = [
     {"id": "devops", "label": "DevOps", "company": ["any"],
      "title": r"dev\s*ops|데브옵스|devsecops|\bSRE\b|site\s*reliability|플랫폼\s*엔지니어|platform\s*engineer|CI\s*/?\s*CD|쿠버네티스|kubernetes|mlops"},
     {"id": "security", "label": "정보보안", "company": ["any"],
-     "title": r"정보\s*보안|보안\s*(관제|엔지니어|컨설턴트|컨설팅|운영|담당|솔루션|진단|기술|분석|관리|인증)|사이버\s*보안|침해\s*(사고|대응)|모의\s*해킹|"
+     "title": r"정보\s*보안|보안\s*(관제|엔지니어|전문가|컨설턴트|컨설팅|운영|담당|솔루션|진단|기술|분석|관리|인증)|사이버\s*보안|침해\s*(사고|대응)|모의\s*해킹|"
               r"화이트\s*해커|취약점|\bCERT\b|개인\s*정보\s*보호|정보\s*보호|\bISMS|security|보안\s*SW",
      "exclude_title": r"보안\s*요원|경비|시설\s*보안|보안\s*검색|경호"},
     {"id": "digital", "label": "디지털·IT(은행·공공·대기업)", "company": ["bank", "public", "big"],
