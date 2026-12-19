@@ -581,6 +581,22 @@ class DigitalRoleTest(unittest.TestCase):
         for t in ("2026년 신한은행 디지털/ICT 수시채용", "IBK기업은행 디지털·IT 신입행원", "우리은행 IT개발 부문", "디지털IT 부문 채용"):
             self.assertTrue(hit(t, "신한은행"), t)
 
+    def test_not_it_jobs(self):
+        """2026-12-19: 제목의 '디지털'·'IT'가 부서·건물·지역 이름일 뿐인 공고(영상편집·고객센터·비서·대출·경비 등)는 디지털·IT가 아니다."""
+        roles = config.load(preset="infra-junior")["roles"]
+        hit = lambda t, c: "digital" in filters.categorize(t, c, roles)  # noqa: E731
+        for t in ("[SBSi] 디지털뉴스콘텐츠(비디오머그) 영상편집 프리랜서 모집",
+                  "[대기업 LGU+고객서비스,자녀학자금지원,가산디지털단지역,정규]",
+                  "[월 294만 / 성남] KT IT부문 임원 비서 모집",
+                  "[2026년공채] 신한은행 디지털금융센터 전세연기 담당업무 채용",
+                  "IBK서비스 경비직종 정규직 신규채용(기업은행 수지IT센터)",
+                  "[광주전남지역] 디지털 취약계층 교육지원(멘토링 및 현장교육) 인력 채용",
+                  "[삼성전자 B2B파트너사]디지털사이니지/LED 시공 신입/경력 채용"):
+            self.assertFalse(hit(t, "신한은행"), t)
+        for t in ("[kt telecop] 2026년 IT인프라(기술PM) 분야 채용", "[IT운영] 카드사 배치운영 직원 채용",
+                  "[kt p&m] 2027년 상반기 신입사원 채용(IT정보보안)"):
+            self.assertTrue(hit(t, "KT그룹"), t)
+
     def test_open_call_body_finds_it_and_security(self):
         from k_jobscore import opencall
         roles = config.load(preset="infra-junior")["roles"]
