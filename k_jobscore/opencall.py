@@ -20,8 +20,11 @@ EXCLUDED = "_x"     # 모집 부문을 읽었으나 맞는 직무 없음 — 화
 
 OPEN_TITLE = re.compile(r"공채|공개\s*채용|신입\s*(?:사원|행원|직원)|채용형\s*인턴|[상하]\s*반기|정기\s*채용|신규\s*(?:직원|채용)|일반직|대졸\s*신입|"
                         r"경력\s*사원\s*채용|\d{4}\s*년?\s*(?:도\s*)?(?:신입|채용)", re.I)
+# 2026-12-19: '포지션 및 자격요건'·'이런 업무를 해요(담당 업무)'(잡코리아 새 양식)·표 이미지의 '업무내용'·'수행업무'도 부문 머리말 —
+# 몰라서 본문을 다 읽고도 '공채 · 직무 확인 중'에 6일 머묾(케이티서비스남부 개통·AS 기사, 윈스테크넷·티에이케이정보시스템 인프라 공고)
 SECTION_HEAD = re.compile(r"모집\s*(?:부문|분야|직무|직군|요강|개요)|채용\s*(?:부문|분야|직무|직군|분야\s*및)|지원\s*분야|선발\s*(?:분야|부문|직무)|"
-                          r"직무\s*(?:소개|안내|및\s*자격)|채용\s*인원|모집\s*인원|recruit(?:ing)?\s*(?:field|position)", re.I)
+                          r"직무\s*(?:소개|안내|및\s*자격|내용)|채용\s*인원|모집\s*인원|recruit(?:ing)?\s*(?:field|position)|"
+                          r"포지션|담당\s*업무|이런\s*업무를\s*해요|주요\s*업무|업무\s*내용|수행\s*업무", re.I)
 SECTION_END = re.compile(r"전형\s*(?:절차|일정|방법|안내)|접수\s*(?:기간|방법|안내)|지원\s*(?:방법|서류|기간)|제출\s*서류|복리\s*후생|복지|혜택|"
                          r"유의\s*사항|기타\s*사항|문의\s*처?|근무\s*조건|급여|처우", re.I)
 # 제목에 IT가 아닌 직무가 분명히 적힌 공채는 받지 않는다(11-28 최종검증: '공무직(시설경비원)', '(미화)', '대체인력(일반사무)')
@@ -114,9 +117,10 @@ def section(text):
     return "\n".join(x for x in out if x)
 
 
-def body_roles(title, company, text, roles):
-    """모집 부문 단락에서 맞는 직무 id 목록. 줄 단위로 대조하고, 직무의 제외 표현(예: '보안 요원')이 든 줄은 그 직무에 쓰지 않는다."""
-    sec = section(text)
+def body_roles(title, company, text, roles, whole=False):
+    """모집 부문 단락에서 맞는 직무 id 목록. 줄 단위로 대조하고, 직무의 제외 표현(예: '보안 요원')이 든 줄은 그 직무에 쓰지 않는다.
+    whole=True: 단락이 아니라 본문 전체의 짧은 줄을 본다(제외로 결론 내기 전 확인용)."""
+    sec = text if whole else section(text)
     kinds = company_kinds(title, company)
     out = []
     for r in roles:
@@ -137,7 +141,13 @@ def resolve(title, company, text, cfg):
     if found:
         return found + [BODY]
     readable = len(re.sub(r"\s", "", text or "")) >= MIN_READABLE
-    return [EXCLUDED] if (has_section and readable) else [OPEN]
+    if has_section and readable:
+        # 2026-12-19: 부문 단락에 IT 직무가 없어도, 본문 전체의 짧은 줄에 IT 직무 표현이 있으면 지우지 않고 '확인 중'으로 남긴다
+        # (더금융서비스 표 이미지: 준법감시팀 개인정보보호·정보보안 자리가 단락 밖 줄에 있었다). 확실할 때만 지운다.
+        # 단, '디지털·IT'는 회사 소개 문구('디지털·IT 혁신 선도')에 흔해 이 확인에서는 쓰지 않는다 — 정보보안·인프라·DevOps·전산 같은 좁은 직무만.
+        anywhere, _ = body_roles(title, company, text, [r for r in cfg["roles"] if r["id"] != "digital"], whole=True)
+        return [OPEN] if anywhere else [EXCLUDED]
+    return [OPEN]
 
 
 def scoring_text(cats, body):

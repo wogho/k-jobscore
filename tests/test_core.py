@@ -597,6 +597,21 @@ class DigitalRoleTest(unittest.TestCase):
                   "[kt p&m] 2027년 상반기 신입사원 채용(IT정보보안)"):
             self.assertTrue(hit(t, "KT그룹"), t)
 
+    def test_open_call_new_headings_and_safe_exclude(self):
+        """2026-12-19: '포지션 및 자격요건'·'이런 업무를 해요' 양식도 부문으로 읽어 IT가 없으면 제외(케이티서비스남부 개통·AS 기사),
+        부문 단락 밖 줄에라도 IT 직무 표현이 있으면 지우지 않고 '확인 중'(더금융서비스 표 이미지의 정보보안 자리)."""
+        from k_jobscore import opencall
+        cfg = config.load(preset="infra-junior")
+        kt = ("포지션 및 자격요건\nkt Engineer 이런 업무를 해요 (담당 업무)\nKT상품(전화, 인터넷, IPTV 등) 개통/AS\nKT상품 컨설팅 및 판매 등\n"
+              "이런 분들을 찾고 있어요 (지원 자격)\n자동차 운전면허 2종 보통 이상\n병역 필 또는 면제자\n해외여행 결격사유가 없는 자\n"
+              "안전보호관 이런 업무를 해요 (담당 업무)\n주 작업자 안전보호구 착용 및 결속 상태 체크\n통신전주 안전상태 확인\n사다리 전개상태 확인 및 지지보조\n"
+              "차량/보행자 통행 통제 및 신호수 등\n회선/단말 관리자 이런 업무를 해요 (담당 업무)\n고객회선관리실 회선시험 및 지원\n단말 재고관리 및 실사")
+        self.assertEqual(opencall.resolve("'26년 12월 신입/경력사원 채용", "케이티서비스남부", kt, cfg), [opencall.EXCLUDED])
+        mixed = ("대표이사 수행업무\n계약서 및 총무 문서 관리\n비서(총무) 경력 : 신입 무관\n급여 및 4대보험 업무\n채용 프로세스 운영\n"
+                 "엑셀 및 오피스 활용 가능자\n커뮤니케이션 우수자\n보험대리점 및 보험사 경력 보유자\n" + "가" * 200 + "\n"
+                 "전공 : 정보보호학과 또는 컴퓨터\n정보보안 취약점 점검")
+        self.assertEqual(opencall.resolve("2026년 하반기 2차 신입/경력사원 모집", "(주)더금융서비스", mixed, cfg), [opencall.OPEN])
+
     def test_open_call_body_finds_it_and_security(self):
         from k_jobscore import opencall
         roles = config.load(preset="infra-junior")["roles"]
