@@ -150,6 +150,31 @@ def resolve(title, company, text, cfg):
     return [OPEN]
 
 
+# 본문 담당업무가 사무·경영지원뿐인 공고(2026-12-20 itnsa24 사용자 "이게 IT 공고인가 — 조건 더 추가"):
+# 제목이 IT 직무 표현에 걸려도(SK쉴더스 '출입시스템 관리자'), 본문에 사무 업무 묶음이 3종 이상이고 IT 업무 단어가 하나도 없으면 IT 공고가 아니다.
+# 실측(저장 공고 1,016건): 3종 이상은 이 1건만 걸림, 2종으로 낮추면 'AX 빌더' 같은 IT 공고까지 걸려 3종으로 둔다.
+OFFICE_DUTY = {
+    "사원증·출입증 발급": r"사원증|출입증|출입\s*카드|스마트\s*태그|(?:카드|증)\s*발급",
+    "구매": r"자재\s*구매|구매\s*(?:업무|관리|발주)|발주\s*업무|구매,",
+    "비용 정산·회계": r"비용\s*정산|회계\s*(?:업무|처리|관리)|전표|세금\s*계산서|경비\s*처리",
+    "고객·구성원 응대": r"(?:고객|구성원|민원|방문객|내방객)\s*(?:및\s*\S+\s*)?응대|전화\s*응대|안내\s*데스크|리셉션",
+    "경영지원·총무": r"경영\s*지원|총무|비품|우편|문서\s*수발|사무\s*(?:업무|보조|행정)|서무|일반\s*사무",
+    "인사·급여": r"인사\s*(?:업무|관리|행정)|급여|근태|채용\s*업무",
+}
+IT_DUTY = re.compile(
+    r"서버|네트워크|리눅스|linux|unix|윈도우\s*서버|클라우드|\baws\b|azure|\bgcp\b|가상화|vmware|스토리지|데이터\s*베이스|\bDB\b|오라클|oracle|mysql|"
+    r"방화벽|보안\s*(?:장비|관제|솔루션|정책|점검|진단)|취약점|침해|\bIDS\b|\bIPS\b|\bEDR\b|SIEM|\bVPN\b|라우터|스위치|\bTCP|전산|정보\s*보안|정보\s*보호|"
+    r"개발|프로그래밍|코딩|스크립트|python|java|shell|쿠버|kubernetes|docker|도커|CI\s*/?\s*CD|장애\s*(?:대응|처리|조치)|정보\s*시스템|\bERP\b|\bMES\b|\bSAP\b|"
+    r"PC\s*(?:관리|유지\s*보수|점검)|헬프\s*데스크|help\s*desk|\bIT\b|인프라|DevOps|데브옵스|백업|로그\s*분석|\bAPI\b|\bSQL\b", re.I)
+
+
+def office_duty(text):
+    """본문이 사무·경영지원 업무뿐이면 걸린 업무 묶음 이름 목록, 아니면 None."""
+    t = text or ""
+    hits = [k for k, rx in OFFICE_DUTY.items() if re.search(rx, t, re.I)]
+    return hits if len(hits) >= 3 and not IT_DUTY.search(t) else None
+
+
 def scoring_text(cats, body):
     """공채형은 점수도 모집 부문 단락의 단어로만(여러 부문·회사 소개 문구가 섞이지 않게). 단락이 없으면 본문 그대로."""
     if OPEN in cats or BODY in cats:

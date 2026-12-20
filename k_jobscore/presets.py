@@ -12,16 +12,22 @@ NON_IT_TITLE = r"마케팅|마케터|\bMD\b|머천다이저|디자이너|회계|
 DIGITAL_EXCLUDE = NON_IT_TITLE + r"|영상|편집|촬영|\bPD\b|에디터|콘텐츠\s*(?:제작|기획|성장|운영)|비서|서무|시설\s*직|시설직|업무\s*보조|교육\s*지원|멘토링|" \
     r"시공|광고|전세|연기\s*담당|방문\s*건강|디지털\s*단지"
 
+# 시설 시스템(2026-12-20 itnsa24: SK쉴더스 '출입시스템 관리자' = 사원증 발급·구매·회계·응대 경영지원 자리가 '시스템 관리'로 인프라에 들어옴).
+# 출입·주차·방재·설비 같은 건물 시설의 '시스템'은 IT 인프라가 아니다. '영상감시시스템 구축'(AI 개발 자리)은 IT라 넣지 않는다.
+FACILITY_SYSTEM = r"(?:출입|출입\s*통제|주차|방재|소방|CCTV|공조|냉난방|빌딩|건물|설비|전기|기계|승강기|엘리베이터|급배수|조명|방범)\s*(?:통제\s*|관제\s*|관리\s*)?시스템"
+
 INFRA_ROLES = [
     {"id": "infra", "label": "시스템·인프라", "company": ["any"],
      "title": r"시스템\s*엔지니어|시스템\s*(운영|관리|엔지니어링|구축)|인프라|서버\s*(엔지니어|관리|운영)|클라우드\s*(엔지니어|운영|인프라|아키텍트)|"
-              r"네트워크\s*(엔지니어|관리|운영|구축)|데이터\s*센터|\bIDC\b|system\s*engineer|infra|cloud\s*engineer|network\s*engineer|리눅스|linux"},
+              r"네트워크\s*(엔지니어|관리|운영|구축)|데이터\s*센터|\bIDC\b|system\s*engineer|infra|cloud\s*engineer|network\s*engineer|리눅스|linux",
+     "exclude_title": FACILITY_SYSTEM},
     {"id": "devops", "label": "DevOps", "company": ["any"],
      "title": r"dev\s*ops|데브옵스|devsecops|\bSRE\b|site\s*reliability|플랫폼\s*엔지니어|platform\s*engineer|CI\s*/?\s*CD|쿠버네티스|kubernetes|mlops"},
     {"id": "security", "label": "정보보안", "company": ["any"],
      "title": r"정보\s*보안|보안\s*(관제|엔지니어|전문가|컨설턴트|컨설팅|운영|담당|솔루션|진단|기술|분석|관리|인증)|사이버\s*보안|침해\s*(사고|대응)|모의\s*해킹|"
               r"화이트\s*해커|취약점|\bCERT\b|개인\s*정보\s*보호|정보\s*보호|\bISMS|security|보안\s*SW",
-     "exclude_title": r"보안\s*요원|경비|시설\s*보안|보안\s*검색|경호"},
+     # surveillance: 카지노 'Security / Surveillance 사원'(CCTV로 게임 테이블 감시 — IT 보안 아님, 12-20)
+     "exclude_title": r"보안\s*요원|경비|시설\s*보안|보안\s*검색|경호|surveillance|서베일런스"},
     {"id": "digital", "label": "디지털·IT(은행·공공·대기업)", "company": ["bank", "public", "big"],
      # 디지털·IT = '디지털'·'IT'·'ICT'(디지털IT·디지털/ICT·IT개발 포함). '개발' 같은 넓은 말은 넣지 않는다 — 인재개발팀·헌혈개발팀·사업개발팀 오탐.
      # IT 뒤에 한글이 바로 붙는 'IT개발'도 잡히게 \b 대신 영문자만 막는다.

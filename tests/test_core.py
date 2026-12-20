@@ -626,3 +626,23 @@ class SecurityExpertTitleTest(unittest.TestCase):
         roles = config.load(preset="infra-junior")["roles"]
         self.assertIn("security", filters.categorize("[에이크미TI] 2027년 상반기 신입공채 (금융 보안 전문가 모집)", "에이크미TI", roles))
         self.assertNotIn("security", filters.categorize("시설 보안 요원 모집", "에이크미", roles))
+
+
+class FacilityOfficeDutyTest(unittest.TestCase):
+    """12-20 itnsa24: SK쉴더스 '출입시스템 관리자'(사원증 발급·구매·회계·응대)와 카지노 Surveillance는 IT 공고가 아니다."""
+    def test_rules(self):
+        test_facility_system_and_office_duty_not_it()
+
+
+def test_facility_system_and_office_duty_not_it():
+    from k_jobscore.filters import categorize
+    from k_jobscore.opencall import office_duty
+    from k_jobscore.presets import INFRA_ROLES
+    assert categorize("출입시스템 관리자 채용(SK하이닉스 근무)", "에스케이쉴더스(주)", INFRA_ROLES) == []
+    assert categorize("[제주신화월드 카지노] Security / Surveillance 사원 모집", "람정엔터테인먼트코리아", INFRA_ROLES) == []
+    assert "infra" in categorize("지능형 영상감시시스템 구축 기술인력 모집", "구루멘토링(주)", INFRA_ROLES)
+    assert "infra" in categorize("시스템 관리자(리눅스 서버)", "회사", INFRA_ROLES)
+    ocr = "사원증/출입증 및 스마트태그 발급\n자재 구매, 비용 정산 및 회계 업무\n구성원 및 고객 응대"
+    assert office_duty(ocr)
+    assert office_duty(ocr + "\n리눅스 서버 운영") is None        # IT 업무 단어가 있으면 빼지 않음
+    assert office_duty("경영지원 업무\n급여 처리") is None         # 2종뿐이면 빼지 않음(AX 빌더 같은 오탐 방지)
