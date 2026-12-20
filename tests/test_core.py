@@ -646,3 +646,14 @@ def test_facility_system_and_office_duty_not_it():
     assert office_duty(ocr)
     assert office_duty(ocr + "\n리눅스 서버 운영") is None        # IT 업무 단어가 있으면 빼지 않음
     assert office_duty("경영지원 업무\n급여 처리") is None         # 2종뿐이면 빼지 않음(AX 빌더 같은 오탐 방지)
+    # 데이터센터·인프라 말만으로 들어온 비IT(12-20 한화 데이터센터현장 품질관리자 등)
+    assert categorize("안성 한화 제 2데이터 센터현장 품질관리자(중급) 채용", "(주)한화", INFRA_ROLES) == []
+    assert categorize("[kt cloud] 2026년 영등포 데이터센터 시공관리 프로젝트 계약직 채용", "KT그룹", INFRA_ROLES) == []
+    assert categorize("카카오데이터센터안산 교대직 보안대원", "회사", INFRA_ROLES) == []
+    assert categorize("클라우드 및 데이터센터 영업담당자 채용", "회사", INFRA_ROLES) == []
+    # IT는 남김: 엔지니어와 영업을 함께 뽑음 · 소방본부의 시스템 운영 · 정보통신시스템 시공 · 데이터센터 서버관리
+    assert "infra" in categorize("2027년 링네트 신입사원 채용 (네트워크 엔지니어/영업)", "(주)링네트", INFRA_ROLES)
+    assert "infra" in categorize("[경기소방본부] 시스템 운영 및 유지관리 인력 채용", "(주)위니텍", INFRA_ROLES)
+    assert "infra" in categorize("정보통신시스템 구축,운영,유지보수,시공", "㈜메트로컴넷", INFRA_ROLES)
+    assert "infra" in categorize("[고양시/신입가능]네이버 데이터센터 서버관리(유지보수) 채용", "(주)아데코코리아", INFRA_ROLES)
+    assert office_duty("주요업무 품질관리자(중급)\n건설현장 레미콘 및 자재 시험 관리 등\n현장 안전")
