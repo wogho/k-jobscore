@@ -94,6 +94,24 @@ def edu_required(lines, equivalent_ok=True):
     return None, "", False
 
 
+def required_years(text):
+    """본문 요구조건이 분명히 요구하는 최소 경력 연수 → 정수(신입 가능·경력 무관이면 0), 표기 없으면 None.
+    '아래 중 하나' 갈래는 가장 쉬운 갈래 기준(연수 없는 갈래가 있으면 0).
+    2026-12-21: itnsa24는 목록의 경력 칸('경력')만 보고 판정해, 본문 '실무 경력 3년 이상'(신한은행 AI 보안)을 놓쳤다 — 이 값을 내보내 사이트도 같이 판정."""
+    lines = req_lines(text)
+    groups = or_groups(lines)
+    skip = {j for _, opts in groups for j in opts}
+    req = "\n".join(x for i, x in enumerate(lines) if i not in skip)
+    if CAREER_OK.search(req):
+        return 0
+    need = _career_need(req)
+    out = min(need) if need else None
+    for _, opts in groups:
+        branch = min((min(_career_need(lines[j])) if _career_need(lines[j]) else 0) for j in opts)
+        out = branch if out is None else max(out, branch)
+    return out
+
+
 def verify(text, career="", edu="", cond=None):
     """→ (career_v, edu_v, note) — 값: ok(맞음) / fail(불일치) / none(상세에 표기 없음).
     cond: config['conditions'] (없으면 기본: 경력 2년 이하, 내 학력 초대졸)."""

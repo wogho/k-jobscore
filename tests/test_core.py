@@ -664,3 +664,12 @@ def test_facility_system_and_office_duty_not_it():
     assert "security" in categorize("[계약직] 정보보안 운영 담당자 모집", "현대위아㈜", INFRA_ROLES)
     assert office_duty("병원 내 보안 관리 업무(위치 안내, 방문객 출입 통제 등)\n순찰 업무") is not None
     assert office_duty("IDC 서버 운영 · 출입 관리 · 순찰 · 위치 안내") is None
+
+
+class RequiredYearsTest(unittest.TestCase):
+    """12-21 itnsa24: 본문 '실무 경력 3년 이상'을 사이트도 알 수 있게 최소 연수를 내보낸다."""
+    def test_years(self):
+        from k_jobscore.verify import required_years
+        self.assertEqual(required_years("자격요건\n- AI 보안 통제 아키텍처 설계 및 보안 솔루션 운영 실무 경력 3년 이상이신 분"), 3)
+        self.assertEqual(required_years("자격요건\n- 신입 지원 가능\n- 정보보안 관심"), 0)
+        self.assertIsNone(required_years("자격요건\n- 정보보안 관심"))
