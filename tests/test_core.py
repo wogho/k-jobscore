@@ -657,3 +657,10 @@ def test_facility_system_and_office_duty_not_it():
     assert "infra" in categorize("정보통신시스템 구축,운영,유지보수,시공", "㈜메트로컴넷", INFRA_ROLES)
     assert "infra" in categorize("[고양시/신입가능]네이버 데이터센터 서버관리(유지보수) 채용", "(주)아데코코리아", INFRA_ROLES)
     assert office_duty("주요업무 품질관리자(중급)\n건설현장 레미콘 및 자재 시험 관리 등\n현장 안전")
+    # 물리 보안(12-20 서울아산병원 보안원)은 빼고, 금융보안원·정보보안 운영은 남김
+    assert categorize("[서울아산병원] 보안관리팀 보안원 모집", "서울아산병원", INFRA_ROLES) == []
+    assert categorize("물리 보안 모니터링 및 관리, 보안 관제 / 통합 상황실 운영 [24시간]", "에프에스티코리아", INFRA_ROLES) == []
+    assert "security" in categorize("금융보안원 정보보안 직원 채용", "금융보안원", INFRA_ROLES)
+    assert "security" in categorize("[계약직] 정보보안 운영 담당자 모집", "현대위아㈜", INFRA_ROLES)
+    assert office_duty("병원 내 보안 관리 업무(위치 안내, 방문객 출입 통제 등)\n순찰 업무") is not None
+    assert office_duty("IDC 서버 운영 · 출입 관리 · 순찰 · 위치 안내") is None
