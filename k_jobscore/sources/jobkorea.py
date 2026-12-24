@@ -20,11 +20,11 @@ def queries(cfg):
 TYPED = True   # 기업형태 필터 목록(cotype) 지원
 
 
-def search(ctx, query, pages, ctype=None):
+def search(ctx, query, pages, ctype=None, any_career=False):
     out = []
     for i in range(1, pages + 1):
         extra = f"&cotype={urllib.parse.quote(str(ctype))}&tabType=recruit" if ctype else ""
-        h = ctx.net.get(f"https://www.jobkorea.co.kr/Search/?stext={urllib.parse.quote(query)}&careerType=1&Page_No={i}{extra}", site=SITE)
+        h = ctx.net.get(f"https://www.jobkorea.co.kr/Search/?stext={urllib.parse.quote(query)}{'' if any_career else '&careerType=1'}&Page_No={i}{extra}", site=SITE)
         cards = {}
         for seg in re.split(r'(?=href="[^"]*/Recruit/GI_Read/\d+)', h)[1:]:
             gid = re.search(r'/Recruit/GI_Read/(\d+)', seg).group(1)

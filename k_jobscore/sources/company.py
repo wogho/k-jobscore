@@ -1,6 +1,7 @@
 """회사 채용 사이트 — 채용 4사(원티드·사람인·잡코리아·리멤버)에 올리지 않고 회사 자체 채용 사이트에만 올린 공고.
 
-설정 company_sites: [{"url", "name", "platform", "key", "kind", "company_id"(나인하이어만), "max_years"(선택 — 이 회사만의 허용 요구 경력)}] — probe()가 추가할 때 채운다.
+설정 company_sites: [{"url", "name", "platform", "key", "kind", "company_id"(나인하이어만), "max_years"(선택 — 이 회사만의 허용 요구 경력),
+"title_company"(선택 — 여러 계열사가 한 사이트를 쓰면 제목 앞 [회사명]을 회사로)}] — probe()가 추가할 때 채운다.
 회사마다 채용 솔루션(ATS)이 달라 플랫폼별로 읽는다. 지금 지원:
   - jobflex  : recruiter.co.kr 새 채용 사이트(마이다스 JOBFLEX) — 공고 목록·상세 API(요청 머리 prefix = 사이트 호스트)
   - mrs      : recruiter.co.kr 예전 채용 게시판(/app/jobnotice/list) — list.json + 상세 화면(본문은 대개 이미지 → OCR)
@@ -295,12 +296,19 @@ def site_postings(net, s, pages=10, delay=0):
     return out
 
 
+def split_company(p):
+    """'[가나클라우드] AI Engineer' → 회사·제목. '모회사 관계사_자회사'는 자회사. 대괄호가 없으면 그대로."""
+    m = re.match(r"\s*\[([^\]]{2,40})\]\s*(.+)", p["title"])
+    return {**p, "company": m[1].rsplit("_", 1)[-1].strip(), "title": m[2].strip()} if m else p
+
+
 def search(ctx, query, pages):
     out = []
     sites, errs = ctx.cfg.get("company_sites") or [], []
     for s in sites:
         try:   # 한 회사 사이트가 막히거나 바뀌어도 나머지 회사는 계속 읽는다
-            out += site_postings(ctx.net, s, delay=ctx.net.delay)
+            got = site_postings(ctx.net, s, delay=ctx.net.delay)
+            out += [split_company(p) for p in got] if s.get("title_company") else got
         except Exception as e:  # noqa: BLE001
             errs.append(f"{s.get('name') or s['key']} {type(e).__name__}: {e}"[:120])
         time.sleep(ctx.net.delay)

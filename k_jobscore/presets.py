@@ -33,7 +33,7 @@ INFRA_ROLES = [
      "title": r"dev\s*ops|데브옵스|devsecops|\bSRE\b|site\s*reliability|플랫폼\s*엔지니어|platform\s*engineer|CI\s*/?\s*CD|쿠버네티스|kubernetes|mlops"},
     {"id": "security", "label": "정보보안", "company": ["any"],
      "title": r"정보\s*보안|보안\s*(관제|엔지니어|전문가|컨설턴트|컨설팅|운영|담당|솔루션|진단|기술|분석|관리|인증)|사이버\s*보안|침해\s*(사고|대응)|모의\s*해킹|"
-              r"화이트\s*해(?:커|킹)|침투\s*테스트|취약점|\bCERT\b|개인\s*정보\s*보호|정보\s*보호|\bISMS|security|보안\s*SW",
+              r"화이트\s*해(?:커|킹)|침투\s*테스트|취약점|\bCERT\b|개인\s*정보\s*보호|정보\s*보호|\bISMS|security|보안\s*위협|위협\s*(?:분석|탐지)|보안\s*SW",
      # surveillance: 카지노 'Security / Surveillance 사원'(CCTV로 게임 테이블 감시 — IT 보안 아님, 12-20)
      # 물리 보안(12-20 사용자 "출입 키워드가 아직도 안 빠짐": 서울아산병원 '보안관리팀 보안원' = 출입 통제·위치 안내·3교대).
      # '보안원'은 '금융보안원'(IT 보안 기관)을 빼고 — 정보보안 제목 392개 실측: 물리 보안은 이 2건(보안원·'물리 보안 모니터링/통합 상황실')

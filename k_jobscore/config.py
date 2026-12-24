@@ -30,6 +30,7 @@ def _base(preset="infra-junior"):
         "wanted_tag_ids": list(p["wanted_tag_ids"]),
         "wanted_queries": list(p["wanted_queries"]),
         "company_sites": [],               # 회사 자체 채용 사이트 [{url, name, platform, key, kind}] — sources/company.py(probe가 채움)
+        "watch_companies": [],             # 꼭 봐야 하는 회사 이름 — 사람인·잡코리아에서 이름으로도 찾는다(요구 경력 조건은 conditions 그대로)
         "pages": 2,                        # 검색어 하나당 최대 쪽 수(최신 순, 이미 본 공고가 80% 넘으면 멈춤)
         "network": {"delay_sec": 3, "timeout": 30, "user_agent": "", "proxy": {s: "" for s in SITES}},
         "roles": copy.deepcopy(p["roles"]),
@@ -209,6 +210,8 @@ def clean(cfg):
             if isinstance(n, bool) or not isinstance(n, int) or not 0 <= n <= 30:
                 raise ValueError("company_sites의 max_years는 0~30 정수")
             site["max_years"] = n
+        if x.get("title_company") is True:   # 계열사 공용 사이트 — 제목 앞 [회사명]이 회사
+            site["title_company"] = True
         sites.append(site)
     if len(sites) > COMPANY_SITES_MAX:
         raise ValueError(f"회사 채용 사이트는 {COMPANY_SITES_MAX}개까지입니다")
@@ -227,6 +230,10 @@ def clean(cfg):
     for site, v in (cfg["network"].get("proxy") or {}).items():
         if not (isinstance(v, str) or (isinstance(v, list) and all(isinstance(x, str) for x in v))):
             raise ValueError(f"network.proxy.{site}는 주소 하나 또는 주소 목록(앞에서부터 시도)")
+    wc = cfg.get("watch_companies") or []
+    if not isinstance(wc, list) or len(wc) > 30 or not all(isinstance(x, str) and len(x.strip()) >= 2 for x in wc):
+        raise ValueError("watch_companies는 회사 이름 목록(30개까지)")
+    cfg["watch_companies"] = list(dict.fromkeys(x.strip() for x in wc))
     oc = cfg["open_call"]
     oc["enabled"] = bool(oc.get("enabled"))
     if not set(oc.get("companies") or []) <= {"any", "bank", "public", "big", "lab", "mid", "foreign"}:

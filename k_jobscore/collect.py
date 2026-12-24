@@ -57,6 +57,19 @@ def collect(c, cfg, only=None, log=print):
                         ids.add(p["sid"])
                         rows.append(p)
                 time.sleep(net.delay)
+            # 꼭 봐야 하는 회사 — 이름으로 찾는다(검색어·'신입' 조건 검색에는 요구 경력 1~2년 공고가 안 나온다)
+            for q in (cfg.get("watch_companies") or []) if name in ("saramin", "jobkorea") else []:
+                try:
+                    got = mod.search(ctx, q, 1, any_career=True)
+                except Exception as e:  # noqa: BLE001
+                    errs.append(f"{type(e).__name__}: {e}"[:160])
+                    log(f"  {SITE_KO[name]} 회사 '{q}' 실패: {errs[-1]}")
+                    continue
+                for p in got:
+                    if q in p.get("company", "") and p["sid"] not in ids:
+                        ids.add(p["sid"])
+                        rows.append(p)
+                time.sleep(net.delay)
             # 기업형태 필터 목록(검색어 없이): 대기업·공공·연구소·금융 공채 찾기 + 회사 기업형태 기록(기업 규모 필터)
             oc = cfg.get("open_call") or {}
             for code, kind in ((oc.get("lists") or {}).get(name, {}).items() if oc.get("enabled") and getattr(mod, "TYPED", False) else []):

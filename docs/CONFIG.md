@@ -15,7 +15,8 @@
 | `network.proxy.<사이트>` | 비움 | 본인 프록시(`socks5h://host:port`, `http://...`). 여러 개면 목록(또는 쉼표)으로 — 앞에서부터 쓰고 연결이 안 되면 다음 주소로. curl 필요 |
 | `roles[]` | 프리셋 | `{id, label, title(정규식), exclude_title, company: [any|public|bank|big]}`. 비우면 직무로 거르지 않음 |
 | `conditions.career.max_required_years` | 2 | 이 연수 이하를 요구하는 공고까지(0 = 신입만) |
-| `company_sites[]` | 비움 | 회사 자체 채용 사이트 `{url, name, platform: jobflex|mrs|ninehire|skcareers|greeting, key, kind, max_years}`. `max_years`를 넣으면 그 회사만 허용 경력이 달라짐(없으면 위 값). 넣기 전에 그 사이트의 robots.txt를 확인하세요 |
+| `company_sites[]` | 비움 | 회사 자체 채용 사이트 `{url, name, platform: jobflex|mrs|ninehire|skcareers|greeting, key, kind, max_years, title_company}`. `max_years`를 넣으면 그 회사만 허용 경력이 달라짐(없으면 위 값). 여러 계열사가 한 사이트를 쓰면 `title_company: true`(제목 앞 [회사명]을 회사로). 넣기 전에 그 사이트의 robots.txt를 확인하세요 |
+| `watch_companies[]` | 비움 | 꼭 봐야 하는 회사 이름. 사람인·잡코리아에서 이름으로도 찾아 요구 경력이 있는 공고까지 모읍니다(직무·경력·학력 조건은 그대로 적용) |
 | `conditions.career.include_intern` | true | 인턴 공고 포함 |
 | `conditions.career.unlabeled` | keep | 경력 표기 없음: keep 통과 / hold 보류 / drop 제외 |
 | `conditions.education.my_level` | 프리셋 | 무관·고졸·초대졸·대졸·석사·박사 |

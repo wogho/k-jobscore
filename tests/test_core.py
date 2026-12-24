@@ -548,6 +548,43 @@ class CompanySiteTest(unittest.TestCase):
                          ["신입채용", "계약직", "인턴", ""])
         self.assertFalse(company._mrs_open({"applyEndDate": {"time": 946684800000}}))   # 2000년 마감
 
+    def test_live_judge(self):
+        from k_jobscore import live
+        self.assertFalse(live.judge("jobkorea", "접수기간 마감되었습니다. 시작일 2026.11.02 마감일 2026.12.31"))   # 표시 마감일이 남은 조기 마감
+        self.assertTrue(live.judge("jobkorea", '접수기간 "validThrough": "2026-12-31"'))
+        self.assertFalse(live.judge("saramin", '<a class="btn_apply sri_btn_expired">'))
+        self.assertTrue(live.judge("saramin", '<a class="btn_apply">'))
+        self.assertFalse(live.judge("remember", '{"status":"closed"}'))
+        with self.assertRaises(ValueError):
+            live.judge("wanted", "<html>점검 중</html>")
+
+    def test_watch_companies(self):
+        from k_jobscore.sources import jobkorea, saramin
+        for mod, mark in ((saramin, "exp_cd=1"), (jobkorea, "careerType=1")):
+            urls = []
+
+            class N:
+                delay = 0
+
+                def get(self, u, **k):
+                    urls.append(u)
+                    return ""
+            ctx = type("C", (), {"net": N(), "seen_enough": lambda *a: True})()
+            mod.search(ctx, "에이크미", 1)
+            mod.search(ctx, "에이크미", 1, any_career=True)
+            self.assertIn(mark, urls[0])
+            self.assertNotIn(mark, urls[1])
+        html = '<div class="item_recruit" value="7"><h2 class="job_tit"> <a href="#" title="보안 위협 분석"></a></h2><strong class="corp_name"> <a href="#">(주)<b>에이크미</b></a></strong></div>'
+        ctx = type("C", (), {"net": type("N", (), {"delay": 0, "get": lambda s, u, **k: html})(), "seen_enough": lambda *a: True})()
+        self.assertEqual([(p["sid"], p["company"]) for p in saramin.search(ctx, "에이크미", 1, any_career=True)], [("7", "(주)에이크미")])
+        self.assertEqual(filters.categorize("[연구개발본부] 보안 위협 분석 및 탐지 기술 연구", "에이크미", config.load()["roles"]), ["security"])
+        cfg = config.load()
+        cfg["watch_companies"] = [" 에이크미 ", "에이크미"]
+        self.assertEqual(config.clean(cfg)["watch_companies"], ["에이크미"])
+        cfg["watch_companies"] = "에이크미"
+        with self.assertRaises(ValueError):
+            config.clean(cfg)
+
     def test_ninehire_posting(self):
         from k_jobscore.sources import company
         s = {"url": "https://careers.acme.com/jobpositions", "name": "에이크미", "key": "acme", "platform": "ninehire", "company_id": "x"}
@@ -556,6 +593,10 @@ class CompanySiteTest(unittest.TestCase):
                                           "employmentType": ["full_time", "contractor"]})
         self.assertEqual((p["sid"], p["career_min"], p["location"], p["deadline"], p["emp_type"]),
                          ("acme-AbC123", 5, "서울특별시 마포구", "채용시", "정규직 계약직"))
+        f = lambda x: (lambda r: (r["company"], r["title"]))(company.split_company({"title": x, "company": "에이크미"}))  # noqa: E731
+        self.assertEqual(f("[에이크미클라우드] 보안 솔루션 운영"), ("에이크미클라우드", "보안 솔루션 운영"))
+        self.assertEqual(f("[에이크미클라우드 관계사_베타] SRE"), ("베타", "SRE"))
+        self.assertEqual(f("보안 솔루션 운영"), ("에이크미", "보안 솔루션 운영"))
 
     def test_config_migrates_and_validates(self):
         cfg = config.load()
