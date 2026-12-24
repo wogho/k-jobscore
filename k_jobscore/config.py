@@ -191,8 +191,8 @@ def clean(cfg):
         if not isinstance(x, dict) or not isinstance(x.get("url"), str):
             raise ValueError("company_sites는 [{url, name, platform, key}] 목록")
         p = company.parse(x["url"])
-        plat = x.get("platform") or ("jobflex" if p["platform"] == "recruiter" else "")
-        if plat not in ("jobflex", "mrs", "ninehire"):
+        plat = x.get("platform") or {"recruiter": "jobflex"}.get(p["platform"], p["platform"])
+        if plat not in company.PLATFORMS:
             raise ValueError(company.UNSUPPORTED)
         if plat == "ninehire" and not x.get("company_id"):
             raise ValueError("나인하이어 사이트는 company_id가 필요합니다(사이트 추가 화면에서 다시 넣어 주세요)")
@@ -204,6 +204,11 @@ def clean(cfg):
         site = {"url": x["url"].strip(), "name": name, "platform": plat, "key": key, "kind": x.get("kind") or company.kind_of(name)}
         if x.get("company_id"):
             site["company_id"] = str(x["company_id"])
+        if x.get("max_years") is not None:   # 이 회사만 다른 허용 요구 경력
+            n = x["max_years"]
+            if isinstance(n, bool) or not isinstance(n, int) or not 0 <= n <= 30:
+                raise ValueError("company_sites의 max_years는 0~30 정수")
+            site["max_years"] = n
         sites.append(site)
     if len(sites) > COMPANY_SITES_MAX:
         raise ValueError(f"회사 채용 사이트는 {COMPANY_SITES_MAX}개까지입니다")

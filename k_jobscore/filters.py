@@ -102,7 +102,8 @@ def passes(p, cfg):
         rg = region(p.get("location", ""))
         if rg and rg not in c["regions"] and rg != "전국":
             return False
-    cr = c["career"]
+    from .sources.company import max_years   # 회사 채용 사이트마다 다른 허용 경력(없으면 공통 조건)
+    cr = {**c["career"], "max_required_years": max_years(cfg, p.get("source"), p.get("sid", ""))}
     intern = "인턴" in text
     cm = p.get("career_min")
     if cm is None and not any(k in p.get("career", "") for k in ("신입", "무관")):

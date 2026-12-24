@@ -10,6 +10,7 @@ from . import filters
 from .filters import categorize, passes
 from .http import Net
 from .sources import SOURCES, Ctx
+from .sources.company import SITE as COMPANY, conditions as site_conditions
 
 
 def reclassify(c, cfg):
@@ -81,6 +82,10 @@ def collect(c, cfg, only=None, log=print):
             new = store.save_postings(c, kept, now)
             # 검색어가 모두 실패해 하나도 못 읽었으면 그 사이트 회차를 실패로 남긴다(화면의 '마지막 수집'에 이유가 보이게)
             err = f"모든 검색어 실패({len(errs)}개) — {errs[0]}" if errs and not rows else ""
+            part = getattr(ctx, "site_errors", None) if name == COMPANY else None
+            if part and not err:   # 회사 채용 사이트 몇 곳만 실패 — 나머지는 저장하되 어느 회사인지 남긴다
+                err = "일부 회사 실패 — " + " / ".join(part)
+                log(f"  {SITE_KO[name]} {err}")
             c.execute("insert into runs values(?,?,?,?,?,?)", (now, name, len(rows), len(kept), new, err[:300]))
             summary.append((name, len(rows), len(kept), new))
             log(f"{SITE_KO[name]}: 읽음 {len(rows)} · 조건 통과 {len(kept)} · 새 공고 {new}")
@@ -97,7 +102,7 @@ def reverify(c, cfg):
     for source, sid, body, text, cv0, ev0, note0, career, edu in c.execute(
             "select d.source, d.sid, d.body, d.ocr, d.career_v, d.edu_v, d.note, p.career, p.edu "
             "from details d join postings p using(source, sid) where d.error = ''").fetchall():
-        cv, ev, note = verify.verify((body or "") + "\n" + (text or ""), career, edu, cfg["conditions"])
+        cv, ev, note = verify.verify((body or "") + "\n" + (text or ""), career, edu, site_conditions(cfg, source, sid))
         if (cv, ev, note) != (cv0, ev0, note0):
             c.execute("update details set career_v=?, edu_v=?, note=? where source=? and sid=?", (cv, ev, note, source, sid))
             n += 1
@@ -155,7 +160,7 @@ def enrich(c, cfg, lock_path, budget=None, limit=400, log=print):
             body, urls, edu_hint = SOURCES[source].detail(ctx, sid)
             with tempfile.TemporaryDirectory() as td:
                 text, n = ocr.read_images(urls, url, Path(td), net, dcfg, site=source, log=log, cache=cache)
-            cv, ev, note = verify.verify(body + "\n" + text, career, edu_hint or edu, cfg["conditions"])
+            cv, ev, note = verify.verify(body + "\n" + text, career, edu_hint or edu, site_conditions(cfg, source, sid))
             c.execute("insert or replace into details values(?,?,?,?,?,?,?,?,?,?)", (source, sid, now, body[:60000], text[:60000], n, cv, ev, note, ""))
             cur = c.execute("select cats from postings where source=? and sid=?", (source, sid)).fetchone()[0]
             if cur == opencall.OPEN:

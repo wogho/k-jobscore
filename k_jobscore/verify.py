@@ -70,8 +70,13 @@ def or_groups(lines):
     return out
 
 
+# "전체 경력 중, 품질관리 영역 1년 이상" — 총 경력의 일부를 말하는 줄이라 최소 경력이 아니다(다른 줄에 총 경력이 있을 때만 뺀다)
+PART_OF = re.compile(r"(?:전체|총)\s*경력\s*(?:기간\s*)?중")
+
+
 def _career_need(text):
-    return [int(m.group(1)) for rx in CAREER_NEED for m in rx.finditer(text)]
+    find = lambda s: [int(m.group(1)) for rx in CAREER_NEED for m in rx.finditer(s)]  # noqa: E731
+    return find("\n".join(x for x in text.split("\n") if not PART_OF.search(x))) or find(text)
 
 
 def edu_required(lines, equivalent_ok=True):

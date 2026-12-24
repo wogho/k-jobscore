@@ -49,7 +49,8 @@ def _norm(s):
 
 
 def build_messages(post, text, cfg, profile=""):
-    c = cfg["conditions"]
+    from .sources.company import conditions   # 회사 채용 사이트마다 다른 허용 경력
+    c = conditions(cfg, post.get("source"), post.get("sid", ""))
     words = cfg["score"]["words"]
     lab = lambda k: ", ".join(sc.label(w) for w in words if w["kind"] == k) or "없음"  # noqa: E731
     user = (f"[구직자 기준]\n- 내 학력: {c['education']['my_level']} / 허용 요구 경력: {c['career']['max_required_years']}년 이하\n"
@@ -208,7 +209,7 @@ def candidates(c, cfg, model, profile):
         if key == old_key:
             continue
         yield {"source": source, "sid": sid, "url": url, "key": key, "text": text,
-               "post": {"title": title, "company": company, "career": career, "edu": edu}}
+               "post": {"source": source, "sid": sid, "title": title, "company": company, "career": career, "edu": edu}}
 
 
 def _save(c, item, model, res=None, err=""):

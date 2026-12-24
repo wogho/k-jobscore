@@ -569,6 +569,101 @@ class CompanySiteTest(unittest.TestCase):
             config.clean(cfg)
         self.assertIn("company", config.SITES)
 
+    def test_skcareers(self):
+        from unittest import mock
+        from k_jobscore.sources import company
+        s = {"url": "https://acme.skcareers.com/", "name": "에이크미", "key": "acme", "platform": "skcareers"}
+        self.assertEqual(company.parse("https://acme.skcareers.com/")["platform"], "skcareers")
+        self.assertEqual(company.parse("https://www.skcareers.com/")["platform"], "")   # 계열사 주소만
+        row = {"title": "보안 운영 전문가 영입 ", "date": "2026년 12월 22일(화) ~ 2027년 01월 28일(목)", "recruitType": "경력", "workingType": "정규",
+               "workingArea": "경기/인천", "link": "https://www.skcareers.com/Recruit/Detail/R1"}
+        net = mock.Mock(delay=0)
+        net.get.return_value = json.dumps({"success": True, "data": [row]})
+        p = company.site_postings(net, s)[0]
+        self.assertEqual((p["sid"], p["title"], p["career"], p["career_min"], p["emp_type"], p["deadline"]),
+                         ("acme-R1", "보안 운영 전문가 영입", "경력", None, "정규직", "2027-01-28"))
+        net.get.return_value = '<header>메뉴</header><main id="content"><p>경력을 3년 이상</p><div class="float-share-box">공유</div></main>'
+        body = company.detail(mock.Mock(cfg={"company_sites": [s]}, net=net), "acme-R1")[0]
+        self.assertIn("경력을 3년 이상", body)
+        self.assertNotIn("메뉴", body)
+        self.assertNotIn("공유", body)
+        net.get.return_value = json.dumps({"success": False})
+        with self.assertRaises(RuntimeError):   # 형식이 바뀌면 0건이 아니라 오류
+            company.site_postings(net, s)
+
+    def test_greeting(self):
+        from unittest import mock
+        from k_jobscore.sources import company
+        s = {"url": "https://careers.acme.com/ko/main", "name": "에이크미", "key": "acme", "platform": "greeting"}
+        pos = lambda t, lo: {"jobPositionCareer": {"careerType": t, "careerFrom": lo, "careerTo": None}, "workspacePlace": {"place": "서울 강남구"},  # noqa: E731
+                             "jobPositionEmployment": {"employmentType": "FULL_TIME_WORKER"}}
+        job = {"openingId": 9, "title": "보안 엔지니어", "deploy": True, "dueDate": "2027-03-18T15:00:00Z",
+               "openingJobPosition": {"openingJobPositions": [pos("EXPERIENCED", 5), pos("EXPERIENCED", 3)]}}
+        wrap = lambda data: '<script id="__NEXT_DATA__" type="application/json">' + json.dumps(  # noqa: E731
+            {"props": {"pageProps": {"dehydratedState": {"queries": [{"state": {"data": data}}]}}}}) + "</script>"
+        net = mock.Mock(delay=0)
+        net.get.return_value = wrap([job, {**job, "openingId": 10, "deploy": False}])
+        got = company.site_postings(net, s)
+        self.assertEqual(len(got), 1)   # 내린 공고(deploy=False)는 뺀다
+        self.assertEqual((got[0]["sid"], got[0]["url"], got[0]["career"], got[0]["career_min"], got[0]["deadline"], got[0]["emp_type"]),
+                         ("acme-9", "https://careers.acme.com/ko/o/9", "경력 3년↑", 3, "2027-03-18", "정규직"))   # 3월 19일 00:00(한국) = 18일까지
+        net.get.return_value = wrap({"data": {"openingsInfo": {"detail": "<p>경력 3년 이상</p>"}}})
+        self.assertEqual(company.detail(mock.Mock(cfg={"company_sites": [s]}, net=net), "acme-9")[0], "경력 3년 이상")
+        net.get.return_value = wrap({"x": 1})
+        with self.assertRaises(RuntimeError):
+            company.site_postings(net, s)
+
+    def test_max_years_for_one_company_only(self):
+        """회사 하나만 허용 경력을 다르게 — 목록 거르기와 본문 판정 둘 다, 다른 회사·사이트는 공통 조건 그대로."""
+        from k_jobscore.sources import company
+        cfg = config.load(preset="infra-junior")
+        cfg["company_sites"] = [{"url": "https://a.recruiter.co.kr", "name": "A", "platform": "mrs", "max_years": 3},
+                                {"url": "https://b.recruiter.co.kr", "name": "B", "platform": "mrs"}]
+        cfg = config.clean(cfg)
+        self.assertEqual(cfg["company_sites"][0]["max_years"], 3)
+        self.assertNotIn("max_years", cfg["company_sites"][1])
+        post = lambda sid, y, source="company": {"source": source, "sid": sid, "title": "보안 엔지니어", "company": "A", "location": "", "career": f"경력 {y}년↑",  # noqa: E731
+                                                 "career_min": y, "edu": "미표기", "emp_type": ""}
+        self.assertTrue(filters.passes(post("a-1", 3), cfg))
+        self.assertFalse(filters.passes(post("a-1", 4), cfg))
+        self.assertFalse(filters.passes(post("b-1", 3), cfg))
+        self.assertFalse(filters.passes(post("a-1", 3, "wanted"), cfg))
+        v = lambda sid, src="company": verify.verify("자격요건\n- 보안 경력 3년 이상", "경력", "", company.conditions(cfg, src, sid))[0]  # noqa: E731
+        self.assertEqual((v("a-1"), v("b-1"), v("a-1", "wanted")), ("ok", "fail", "fail"))
+        self.assertEqual(cfg["conditions"]["career"]["max_required_years"], 2)   # 공통 조건은 바뀌지 않는다
+        for bad in (-1, 31, "3", True):
+            cfg["company_sites"][0]["max_years"] = bad
+            with self.assertRaises(ValueError):
+                config.clean(cfg)
+
+    def test_one_broken_site_does_not_stop_others(self):
+        from unittest import mock
+        from k_jobscore import collect
+        c = store.connect(":memory:")
+        cfg = config.load(preset="infra-junior")
+        cfg["sources"] = {k: k == "company" for k in config.SITES}
+        cfg["company_sites"] = [{"url": "https://a.recruiter.co.kr", "name": "A", "key": "a", "platform": "mrs", "kind": "big"},
+                                {"url": "https://b.recruiter.co.kr", "name": "B", "key": "b", "platform": "mrs", "kind": "big"}]
+        row = {"source": "company", "sid": "b-1", "url": "u", "title": "보안 엔지니어", "company": "B", "location": "", "career": "신입", "career_min": 0,
+               "edu": "미표기", "emp_type": "", "deadline": "2099-12-31"}
+        def fake(net, s, **k):
+            if s["key"] == "a":
+                raise RuntimeError("형식 바뀜")
+            return [dict(row)]
+        with mock.patch.object(collect.SOURCES["company"], "site_postings", side_effect=fake), mock.patch.object(collect.time, "sleep"):
+            collect.collect(c, cfg, log=lambda *a: None)
+        self.assertEqual(c.execute("select sid from postings").fetchall(), [("b-1",)])
+        err = c.execute("select error from runs").fetchone()[0]
+        self.assertIn("A RuntimeError", err)
+
+
+class PentestTitleTest(unittest.TestCase):
+    def test_title(self):
+        """2026-12-25: '화이트해킹/침투테스트 분야 전문가 영입'이 정보보안에 안 걸리고, '데이터센터 전력설비 구축'은 인프라로 들어왔다."""
+        roles = config.load(preset="infra-junior")["roles"]
+        self.assertIn("security", filters.categorize("화이트해킹/침투테스트 분야 전문가 영입", "A", roles))
+        self.assertNotIn("infra", filters.categorize("AI 데이터센터 전력설비 구축 분야 전문가 영입", "A", roles))
+
 
 class DigitalRoleTest(unittest.TestCase):
     """디지털·IT(은행·공공·대기업) = 디지털·IT·ICT. '개발' 같은 넓은 말로 인재개발팀·헌혈개발팀을 잡지 않는다."""
@@ -673,3 +768,6 @@ class RequiredYearsTest(unittest.TestCase):
         self.assertEqual(required_years("자격요건\n- AI 보안 통제 아키텍처 설계 및 보안 솔루션 운영 실무 경력 3년 이상이신 분"), 3)
         self.assertEqual(required_years("자격요건\n- 신입 지원 가능\n- 정보보안 관심"), 0)
         self.assertIsNone(required_years("자격요건\n- 정보보안 관심"))
+        # 2026-12-25: '전체 경력 중 … 1년 이상'은 총 경력의 일부 — 다른 줄의 '경력 5년 이상'이 최소 경력이다
+        self.assertEqual(required_years("자격요건\n- 전체 경력 중, 품질관리 영역에 대한 1년 이상의 경험을 보유하신 분\n- 채용 분야의 경력을 5년 이상 보유하신 분"), 5)
+        self.assertEqual(required_years("자격요건\n- 전체 경력 중 보안 실무 2년 이상"), 2)
