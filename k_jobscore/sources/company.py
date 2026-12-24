@@ -192,6 +192,14 @@ def _mrs_open(j):
     return end is None or end >= datetime.now()
 
 
+def _mrs_emp(j):
+    """고용형태 — 분류 칸을 부서 이름(Security, Infra)으로 쓰는 회사가 있어, 채용 구분일 때만 쓰고 아니면 제목의 (계약직)·(… 인턴)을 본다."""
+    c = j.get("recruitClassName") or ""
+    if re.search(r"신입|경력|인턴|정규|계약|채용|공채", c):
+        return c
+    return " ".join(dict.fromkeys(re.findall(r"정규직|계약직|인턴", j.get("jobnoticeName") or "")))
+
+
 def _mrs_posting(s, j):
     text = f"{j.get('jobnoticeName') or ''} {j.get('recruitClassName') or ''}"
     career, cmin = ("신입", 0) if "신입" in text else ("경력", None) if "경력" in text else ("인턴", 0) if "인턴" in text else ("", None)
@@ -200,7 +208,7 @@ def _mrs_posting(s, j):
     return {"source": SITE, "sid": f"{s['key']}-{j['jobnoticeSn']}",
             "url": f"https://{host}/app/jobnotice/view?systemKindCode={j.get('systemKindCode') or 'MRS2'}&jobnoticeSn={j['jobnoticeSn']}",
             "title": j.get("jobnoticeName") or "", "company": s.get("name") or s["key"], "location": "",
-            "career": career, "career_min": cmin, "edu": "미표기", "emp_type": j.get("recruitClassName") or "",
+            "career": career, "career_min": cmin, "edu": "미표기", "emp_type": _mrs_emp(j),
             "deadline": end.strftime("%Y-%m-%d") if end else "채용시"}
 
 

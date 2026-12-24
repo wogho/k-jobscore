@@ -543,6 +543,9 @@ class CompanySiteTest(unittest.TestCase):
                                      "applyEndDate": future, "systemKindCode": "MRS2"})
         self.assertEqual((p["sid"], p["career"], p["career_min"]), ("acme-5", "신입", 0))
         self.assertIn("jobnoticeSn=5", p["url"])
+        emp = lambda n, c: company._mrs_emp({"jobnoticeName": n, "recruitClassName": c})  # noqa: E731
+        self.assertEqual([emp("a", "신입채용"), emp("보안 담당자 (계약직)", "Security"), emp("DC 운영 (채용연계형 인턴)", "Infra"), emp("보안 담당자", "Security")],
+                         ["신입채용", "계약직", "인턴", ""])
         self.assertFalse(company._mrs_open({"applyEndDate": {"time": 946684800000}}))   # 2000년 마감
 
     def test_ninehire_posting(self):
