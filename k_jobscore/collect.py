@@ -9,7 +9,7 @@ from . import live, ocr, opencall, score, store, verify
 from .config import SITE_KO
 from . import filters
 from .filters import categorize, passes
-from .http import Net
+from .http import Net, SiteDown
 from .sources import SOURCES, Ctx
 from .sources.company import SITE as COMPANY, conditions as site_conditions
 
@@ -51,7 +51,7 @@ def collect(c, cfg, only=None, log=print):
                     got = mod.search(ctx, q, cfg["pages"])
                 except Exception as e:  # noqa: BLE001 — 검색어 하나 실패는 건너뜀
                     errs.append(f"{type(e).__name__}: {e}"[:160])
-                    log(f"  {SITE_KO[name]} '{q}' 실패: {errs[-1]}")
+                    isinstance(e, SiteDown) or log(f"  {SITE_KO[name]} '{q}' 실패: {errs[-1]}")
                     continue
                 for p in got:
                     if p["sid"] not in ids:
@@ -64,7 +64,7 @@ def collect(c, cfg, only=None, log=print):
                     got = mod.search(ctx, q, 1, any_career=True)
                 except Exception as e:  # noqa: BLE001
                     errs.append(f"{type(e).__name__}: {e}"[:160])
-                    log(f"  {SITE_KO[name]} 회사 '{q}' 실패: {errs[-1]}")
+                    isinstance(e, SiteDown) or log(f"  {SITE_KO[name]} 회사 '{q}' 실패: {errs[-1]}")
                     continue
                 for p in got:
                     if q in p.get("company", "") and p["sid"] not in ids:
@@ -78,7 +78,7 @@ def collect(c, cfg, only=None, log=print):
                     got = mod.search(ctx, "", cfg["pages"], ctype=code)
                 except Exception as e:  # noqa: BLE001
                     errs.append(f"{type(e).__name__}: {e}"[:160])
-                    log(f"  {SITE_KO[name]} 기업형태 {code} 실패: {errs[-1]}")
+                    isinstance(e, SiteDown) or log(f"  {SITE_KO[name]} 기업형태 {code} 실패: {errs[-1]}")
                     continue
                 store.learn_types(c, got, kind, name, now)
                 for p in got:
@@ -133,6 +133,8 @@ def _look(cfg, source, todo, control, budget, keep=live.is_open):
         time.sleep(net.delay)
         try:
             out.append((sid, int(ask(sid)), ""))
+        except SiteDown:   # 접속하지 않은 공고는 확인한 것으로 치지 않는다 — 다음 회차에
+            break
         except Exception as e:  # noqa: BLE001 — 못 읽은 공고는 그대로 둔다
             out.append((sid, None, f"{type(e).__name__}: {e}"[:160]))
     return out, ""
@@ -248,6 +250,8 @@ def enrich(c, cfg, lock_path, budget=None, limit=400, log=print):
                 # 제목은 IT 직무 표현이지만 본문 업무가 사무·경영지원뿐(12-20 SK쉴더스 '출입시스템 관리자' = 사원증 발급·구매·회계·응대)
                 c.execute("update postings set cats=? where source=? and sid=?", (opencall.EXCLUDED, source, sid))
             done, imgs = done + 1, imgs + n
+        except SiteDown:   # 접속하지 않은 공고는 실패로 남기지 않는다 — 다음 회차에
+            continue
         except Exception as e:  # noqa: BLE001
             c.execute("insert or replace into details values(?,?,?,?,?,?,?,?,?,?)", (source, sid, now, "", "", 0, "", "", "", f"{type(e).__name__}: {e}"[:300]))
         c.commit()

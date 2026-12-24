@@ -434,6 +434,52 @@ class ProxyFallback(unittest.TestCase):
         self.assertEqual(run.call_count, 1)   # 사이트가 막은 것(22)은 다른 경로로 반복하지 않는다
 
 
+class SilentServer(unittest.TestCase):
+    """응답 없는 서버에 검색어마다 되풀이해 접속하지 않는다 — 차단을 키우고 뒤 사이트의 수집을 늦춘다."""
+    def net(self, *results):
+        from unittest import mock
+        from k_jobscore import http
+        n = http.Net({"network": {}})
+        n._get = mock.Mock(side_effect=results)
+        return n, http
+
+    def test_two_silences_stop_only_that_server(self):
+        import urllib.error
+        gone = urllib.error.URLError(TimeoutError("timed out"))
+        n, http = self.net(gone, gone, "ok")
+        for _ in range(2):
+            with self.assertRaises(urllib.error.URLError):
+                n.get("https://a/1")
+        for _ in range(5):
+            with self.assertRaises(http.SiteDown):
+                n.get("https://a/2")
+        self.assertEqual((n.get("https://b/1"), n._get.call_count), ("ok", 3))
+
+    def test_answer_resets_and_http_error_is_an_answer(self):
+        import urllib.error
+        gone, no = TimeoutError(), urllib.error.HTTPError("https://a", 403, "x", {}, None)
+        n, http = self.net(gone, "ok", gone, no, gone, "ok")
+        for want in (TimeoutError, None, TimeoutError, urllib.error.HTTPError, TimeoutError, None):
+            if want:
+                with self.assertRaises(want):
+                    n.get("https://a/1")
+            else:
+                self.assertEqual(n.get("https://a/1"), "ok")
+
+    def test_unvisited_postings_wait_for_next_round(self):
+        from unittest import mock
+        from k_jobscore import collect, http
+        answers = {"c": True, "1": False, "2": http.SiteDown("응답 없음"), "3": True}
+
+        def keep(net, cfg, source, sid):
+            if isinstance(answers[sid], Exception):
+                raise answers[sid]
+            return answers[sid]
+        with mock.patch.object(collect.time, "sleep"):
+            out, err = collect._look({"network": {}}, "jobkorea", ["1", "2", "3"], ["c"], 60, keep)
+        self.assertEqual((out, err), ([("1", 0, "")], ""))
+
+
 class CompanySize(unittest.TestCase):
     def test_size_by_company_name_not_agency_title(self):
         self.assertEqual(filters.company_size("[하나은행] 주간 인바운드 상담사 채용", "(주)블루에이치알"), ["other"])

@@ -4,11 +4,26 @@ network.proxy.<사이트>는 주소 하나 또는 여러 개(목록, 또는 쉼�
 프록시 연결이 안 되면(연결 실패·시간 초과) 다음 주소로 넘어간다. 한 번 된 주소는 그 회차 동안 먼저 쓴다.
 """
 import subprocess
+import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 
 ROUTE_FAIL = {5, 7, 28, 97}   # 프록시 이름 못 찾음 · 연결 실패 · 시간 초과 · SOCKS 연결 실패 → 다음 프록시로
 
+DOWN_AFTER = 2   # 같은 서버가 이만큼 잇달아 응답하지 않으면 이번 회차에는 더 접속하지 않는다
+
 DEFAULT_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"
+
+
+class SiteDown(OSError):
+    """잇달아 응답이 없어 이번 회차에는 접속하지 않는 서버."""
+
+
+def no_answer(e):
+    """서버가 아예 응답하지 않은 것(연결 실패·시간 초과)인지. HTTP 오류 응답은 응답한 것이다."""
+    if isinstance(e, urllib.error.HTTPError):
+        return False
+    return isinstance(e, (TimeoutError, ConnectionError, urllib.error.URLError)) or getattr(e, "code", None) in ROUTE_FAIL
 
 
 class Net:
@@ -19,6 +34,7 @@ class Net:
         self.delay = n.get("delay_sec", 3)
         self.proxy = n.get("proxy") or {}
         self.first = {}   # 사이트 → 이번 회차에 된 프록시
+        self.silent = {}  # 서버 → 잇달아 응답하지 않은 횟수
 
     def proxies(self, site):
         v = self.proxy.get(site or "", "")
@@ -41,6 +57,19 @@ class Net:
         raise err
 
     def get(self, url, site=None, data=None, headers=None):
+        """막힌 서버에 검색어마다 되풀이해 접속하지 않는다 — 차단을 키우고 뒤 사이트의 수집을 늦춘다."""
+        host = urlsplit(url).netloc
+        if self.silent.get(host, 0) >= DOWN_AFTER:
+            raise SiteDown(f"{host} 응답 없음 — 이번 회차에는 더 접속하지 않음")
+        try:
+            out = self._get(url, site, data, headers)
+        except Exception as e:
+            self.silent[host] = self.silent.get(host, 0) + 1 if no_answer(e) else 0
+            raise
+        self.silent[host] = 0
+        return out
+
+    def _get(self, url, site, data, headers):
         if self.proxies(site):
             return self._via(site, lambda px: self._curl(url, px, data, headers))
         req = urllib.request.Request(url, data=data.encode() if isinstance(data, str) else data,
