@@ -24,11 +24,13 @@ def items(c, cfg, now=None):
               "coalesce(d.note,''), coalesce(d.error,'')") if "details" in have else "null, '', '', 0, '', '', '', ''"
     a_cols = "a.fit, a.result, a.model" if "ai" in have else "null, null, null"
     joins = (" left join details d on d.source = p.source and d.sid = p.sid" if "details" in have else "") + \
+            (" left join live l on l.source = p.source and l.sid = p.sid" if "live" in have else "") + \
             (" left join ai a on a.source = p.source and a.sid = p.sid and a.error = ''" if "ai" in have else "")
+    shut = "coalesce(l.open, 1) != 0 and " if "live" in have else ""   # 조기 마감 확인된 공고는 뺀다
     rows = c.execute(
         "select p.source, p.sid, p.url, p.title, p.company, p.location, p.career, p.career_min, p.edu, p.emp_type, p.deadline, p.first_seen, p.last_seen, "
         f"coalesce(p.cats,''), {d_cols}, {a_cols} from postings p{joins} "
-        f"where coalesce(p.cats,'') != '{EXCLUDED}' and ((p.deadline glob '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' and p.deadline >= ?) "
+        f"where {shut}coalesce(p.cats,'') != '{EXCLUDED}' and ((p.deadline glob '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' and p.deadline >= ?) "
         "or (p.deadline not glob '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' and p.first_seen >= ?)) order by p.first_seen desc", (today, since)).fetchall()
     out, checked = [], 0
     from . import filters as _f, store as _st

@@ -1,10 +1,11 @@
 """수집 한 회차: 목록 모으기 → 조건 거르기 → 저장 → 상세 확인(본문 + 이미지 글자, 경력·학력 판정)."""
 import tempfile
 import time
-from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import ocr, opencall, score, store, verify
+from . import live, ocr, opencall, score, store, verify
 from .config import SITE_KO
 from . import filters
 from .filters import categorize, passes
@@ -107,6 +108,70 @@ def collect(c, cfg, only=None, log=print):
             log(f"{SITE_KO[name]}: 실패 {type(e).__name__}: {e}")
         c.commit()
     return summary
+
+
+def _look(cfg, source, todo, control, budget, keep=live.is_open):
+    """한 사이트의 공고 화면을 차례로 확인 → ([(sid, 열림 1·닫힘 0·모름 None, 이유)], 사이트 전체 문제).
+    먼저 방금 목록에서 본 공고로 판정이 맞는지 점검한다 — 화면 형식이 바뀌어 열린 공고까지 '마감'으로 읽으면 아무것도 내리지 않는다."""
+    net, t0, out = Net(cfg), time.time(), []
+    ask = lambda sid: keep(net, cfg, source, sid)  # noqa: E731
+    err = "점검할 열린 공고가 없음"
+    for sid in control:
+        try:
+            if ask(sid):
+                err = ""
+                break
+            err = "방금 목록에 있던 공고도 마감으로 읽힘"
+        except Exception as e:  # noqa: BLE001
+            err = f"{type(e).__name__}: {e}"[:160]
+        time.sleep(net.delay)
+    if err:
+        return [], err
+    for sid in todo:
+        if time.time() - t0 > budget:
+            break
+        time.sleep(net.delay)
+        try:
+            out.append((sid, int(ask(sid)), ""))
+        except Exception as e:  # noqa: BLE001 — 못 읽은 공고는 그대로 둔다
+            out.append((sid, None, f"{type(e).__name__}: {e}"[:160]))
+    return out, ""
+
+
+def recheck(c, cfg, budget=300, after_h=24, log=print, look=_look):
+    """조기 마감 확인 — 최근 목록에서 안 보이는 공고의 화면을 열어 접수가 끝난 것을 표시한다(view.items가 뺀다). 사이트마다 동시에, 같은 사이트는 천천히.
+    닫힌 공고가 목록에 다시 보이면 다시 확인해 열렸을 때만 되살린다. → {사이트: (확인, 닫힘, 못 읽음, 문제)}"""
+    now = datetime.now()
+    day, old = now.strftime("%Y-%m-%d"), (now - timedelta(hours=after_h)).isoformat(timespec="seconds")
+    since = (now - timedelta(days=cfg["conditions"]["open_days"])).isoformat(timespec="seconds")
+    rows = c.execute("""select p.source, p.sid, p.last_seen, l.at, l.open from postings p left join live l on l.source = p.source and l.sid = p.sid
+                        where coalesce(p.cats,'') != ? and ((p.deadline glob '20[0-9][0-9]-*' and p.deadline >= ?) or (p.deadline not glob '20[0-9][0-9]-*' and p.first_seen >= ?))
+                        order by l.at is not null, l.at, p.last_seen""", (opencall.EXCLUDED, day, since)).fetchall()
+    todo, control = {}, {}
+    for source, sid, seen, at, is_open in rows:
+        if not cfg["sources"].get(source):
+            continue
+        if is_open == 0:
+            if seen > at:   # 닫힌 뒤 목록에 다시 나타남
+                todo.setdefault(source, []).append(sid)
+        elif seen < old:
+            if at is None or at < old:
+                todo.setdefault(source, []).append(sid)
+        else:
+            control.setdefault(source, []).append((seen, sid))
+    out = {}
+    with ThreadPoolExecutor(max(1, len(todo))) as pool:
+        jobs = {s: pool.submit(look, cfg, s, sids, [i for _, i in sorted(control.get(s, []), reverse=True)[:3]], budget) for s, sids in todo.items()}
+        for s, f in jobs.items():
+            got, err = f.result()
+            at = datetime.now().isoformat(timespec="seconds")
+            for sid, is_open, why in got:   # 못 읽은 것은 앞 판정을 지킨다
+                c.execute("insert into live values(?,?,?,?,?) on conflict(source, sid) do update set at=excluded.at, error=excluded.error, open=coalesce(excluded.open, open)", (s, sid, at, is_open, why))
+            c.commit()
+            shut, bad = sum(o == 0 for _, o, _ in got), sum(o is None for _, o, _ in got)
+            out[s] = (len(got), shut, bad, err)
+            log(f"조기 마감 확인 {SITE_KO[s]}: " + (f"건너뜀 — {err}" if err else f"확인 {len(got)} · 내림 {shut} · 못 읽음 {bad} · 남음 {len(todo[s]) - len(got)}"))
+    return out
 
 
 def reverify(c, cfg):

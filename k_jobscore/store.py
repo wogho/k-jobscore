@@ -14,6 +14,8 @@ SCHEMA = [
     "create table if not exists company_types(ckey text, kind text, site text, at text, primary key(ckey, kind))",
     # 이미지 글자 읽기 결과 — 이미지 내용(sha1)·언어가 같으면 다시 읽지 않는다(dedup)
     "create table if not exists ocr_cache(hash text, langs text, text text, at text, primary key(hash, langs))",
+    # 공고 화면 확인 결과(live.py) — open=0이면 표시 마감일이 남아 있어도 조기 마감·삭제된 공고라 목록에서 뺀다
+    "create table if not exists live(source text, sid text, at text, open integer, error text default '', primary key(source, sid))",
     """create table if not exists ai(source text, sid text, key text, at text, model text, fit integer, result text, error text,
        primary key(source, sid))""",
 ]

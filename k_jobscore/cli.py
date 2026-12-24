@@ -71,6 +71,7 @@ def cmd_collect(a):
     collect.collect(c, cfg, only=a.only)
     if not a.no_detail:
         collect.enrich(c, cfg, lock, budget=a.budget)
+        collect.recheck(c, cfg)
         ai.run(c, cfg)
 
 

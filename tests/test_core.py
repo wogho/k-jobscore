@@ -558,6 +558,51 @@ class CompanySiteTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             live.judge("wanted", "<html>점검 중</html>")
 
+        def boom(msg):
+            def get(*a, **k):
+                raise RuntimeError(msg)
+            return type("N", (), {"get": get})()
+        self.assertFalse(live.is_open(boom("curl: (22) The requested URL returned error: 404"), {}, "wanted", "1"))   # 삭제된 공고
+        with self.assertRaises(RuntimeError):
+            live.is_open(boom("curl: (22) The requested URL returned error: 403"), {}, "wanted", "1")                 # 차단은 마감이 아니다
+
+    def test_recheck_hides_closed_early(self):
+        from datetime import datetime, timedelta
+        from k_jobscore import collect
+        cfg = config.load()
+        cfg["network"]["delay_sec"] = 0
+        ago = lambda h: (datetime.now() - timedelta(hours=h)).isoformat(timespec="seconds")  # noqa: E731
+        day = (datetime.now() + timedelta(days=9)).strftime("%Y-%m-%d")
+        with tempfile.TemporaryDirectory() as td:
+            c = store.connect(Path(td) / "j.sqlite3")
+            row = lambda i, co: {"source": "jobkorea", "sid": i, "url": i, "title": f"보안 엔지니어 {i}", "company": co, "location": "서울", "career": "신입", "career_min": 0,  # noqa: E731
+                                 "edu": "무관", "emp_type": "", "deadline": day, "cats": ["security"]}
+            for i, h in (("fresh", 1), ("shut", 50), ("open", 50), ("broken", 50)):
+                store.save_postings(c, [row(i, i)], ago(h))
+            asked = []
+
+            def keep(net, cfg, source, sid):
+                asked.append(sid)
+                if sid == "broken":
+                    raise OSError("막힘")
+                return sid != "shut"
+            look = lambda *a: collect._look(*a, keep=keep)  # noqa: E731
+            shown = lambda: sorted(x["sid"] for x in view.items(c, cfg)["items"])  # noqa: E731
+            self.assertEqual(collect.recheck(c, cfg, log=lambda *a: None, look=look), {"jobkorea": (3, 1, 1, "")})
+            self.assertEqual(asked[0], "fresh")                          # 열린 것이 확실한 공고로 먼저 점검
+            self.assertEqual(shown(), ["broken", "fresh", "open"])       # 닫힌 것만 빠지고 못 읽은 것은 그대로
+            self.assertEqual(collect.recheck(c, cfg, log=lambda *a: None, look=look), {})   # 하루 안에는 다시 보지 않는다
+            store.save_postings(c, [row("shut", "shut")], ago(-1))       # 목록에 다시 나타나도 확인 전에는 내려 둔다
+            self.assertNotIn("shut", shown())
+            collect.recheck(c, cfg, log=lambda *a: None, look=lambda *a: collect._look(*a, keep=lambda *b: True))
+            self.assertIn("shut", shown())
+            c.execute("update live set at=?", (ago(60),))
+            c.commit()
+            got = collect.recheck(c, cfg, log=lambda *a: None, look=lambda *a: collect._look(*a, keep=lambda *b: False))
+            self.assertIn("마감으로 읽힘", got["jobkorea"][3])             # 전부 '마감'으로 읽히면 화면 형식이 바뀐 것 — 아무것도 내리지 않는다
+            self.assertIn("open", shown())
+            c.close()
+
     def test_watch_companies(self):
         from k_jobscore.sources import jobkorea, saramin
         for mod, mark in ((saramin, "exp_cd=1"), (jobkorea, "careerType=1")):

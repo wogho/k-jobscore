@@ -26,10 +26,13 @@ def is_open(net, cfg, source, sid):
         site = next((s for s in cfg.get("company_sites") or [] if s.get("key") == key), None)
         if not site:
             raise ValueError(f"설정에 없는 회사 채용 사이트: {key}")
-        return any(p["sid"] == sid for p in company.site_postings(net, site, delay=net.delay))
+        got = company.site_postings(net, site, delay=net.delay)
+        if not got:   # 형식이 바뀌어 빈 목록이 온 것과 구분할 수 없다
+            raise ValueError(f"{key} 채용 사이트의 공고 목록이 비어 있음")
+        return any(p["sid"] == sid for p in got)
     try:
         return judge(source, net.get(PAGES[source].format(sid), site=source))
     except Exception as e:  # noqa: BLE001
-        if getattr(e, "code", None) in (404, 410):
+        if getattr(e, "code", None) in (404, 410) or re.search(r"returned error: (404|410)\b", str(e)):   # 프록시(curl) 경로는 코드가 글에만 있다
             return False
         raise
